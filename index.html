@@ -399,7 +399,6 @@
             <select id="monthSel" aria-label="الشهر"></select>
             <select id="yearSel" aria-label="السنة"></select>
           </div>
-          <span class="conn" id="connPill"><span class="dot"></span><span id="connText">جاري الاتصال بقاعدة البيانات…</span></span>
           <span class="spacer"></span>
           <button class="btn on-navy" id="quickAddBtn" type="button">+ إضافة معاملة</button>
         </div>
@@ -495,7 +494,6 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         <div class="stack">
           <div class="card">
             <h2 id="budgetFormTitle">تخصيص ميزانية</h2>
-            <p class="sub">حدد لكل تصنيف مبلغ الشهر ده — زي YNAB: كل جنيه ليه شغلانة قبل ما تصرفه</p>
             <form id="budgetForm">
               <div class="form-grid">
                 <div class="field">
@@ -862,8 +860,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       /* ================= Load from Supabase ================= */
       function setConn(mode, text) {
         var pill = $('connPill');
+        if (!pill) return;
         pill.className = 'conn' + (mode === 'ok' ? ' ok' : mode === 'bad' ? ' bad' : '');
-        $('connText').textContent = text;
+        var t = $('connText');
+        if (t) t.textContent = text;
       }
       function loadAll() {
         setConn('', 'جاري الاتصال بقاعدة البيانات…');
