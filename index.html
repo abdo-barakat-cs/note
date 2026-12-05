@@ -1,0 +1,1298 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>NOTE</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; }
+    </style>
+    <style>
+      :root {
+        --bg: #edf1f5;
+        --surface: #ffffff;
+        --surface-2: #f4f7fa;
+        --ink: #182a3d;
+        --muted: #5c7085;
+        --line: #d7dfe7;
+        --navy: #173a5e;
+        --navy-ink: #ffffff;
+        --blue: #2b6cb0;
+        --blue-dark: #1d4e79;
+        --green: #178a4c;
+        --green-bg: #e3f4ea;
+        --red: #c93a3a;
+        --red-bg: #fbe7e7;
+        --amber: #a86e08;
+        --amber-bg: #faf0d7;
+        --chip: #e7edf3;
+        --shadow: 0 1px 2px rgba(23, 42, 61, .06), 0 8px 24px rgba(23, 42, 61, .06);
+        --radius: 14px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0c141d;
+          --surface: #152231;
+          --surface-2: #1a2a3c;
+          --ink: #e9f0f6;
+          --muted: #9db1c4;
+          --line: #2b3f55;
+          --navy: #10283f;
+          --blue: #5b9bd9;
+          --blue-dark: #7db3e8;
+          --green: #3cb371;
+          --green-bg: #14352a;
+          --red: #e06868;
+          --red-bg: #3d1f22;
+          --amber: #e0aa3e;
+          --amber-bg: #38300f;
+          --chip: #22364c;
+          --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+        font-size: 16px;
+        line-height: 1.55;
+        padding-bottom: 5.5rem;
+      }
+      .wrap { max-width: 1120px; margin: 0 auto; padding: 0 1rem 2rem; }
+
+      /* ---------- Top control bar ---------- */
+      .topbar {
+        background: var(--navy);
+        color: var(--navy-ink);
+        margin: 0 -1rem;
+        padding: .9rem 1rem;
+      }
+      .topbar-in { max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+      .topbar label { font-size: .85rem; opacity: .85; }
+      .month-pick {
+        display: flex; align-items: center; gap: .5rem;
+        background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25);
+        border-radius: 10px; padding: .15rem .6rem;
+      }
+      .month-pick select {
+        background: transparent; border: 0; color: #fff; font: inherit; font-weight: 600;
+        min-height: 2.4rem; cursor: pointer;
+      }
+      .month-pick select:focus { outline: 2px solid #fff; outline-offset: 1px; border-radius: 6px; }
+      .month-pick select option { color: #182a3d; }
+      .conn {
+        display: inline-flex; align-items: center; gap: .45rem;
+        font-size: .85rem; font-weight: 600;
+        border-radius: 999px; padding: .35rem .8rem; min-height: 2.4rem;
+        background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); color: #fff;
+      }
+      .conn .dot { width: .6rem; height: .6rem; border-radius: 50%; background: #f2c14e; flex: none; }
+      .conn.ok .dot { background: #43d17c; }
+      .conn.bad .dot { background: #ff7a7a; }
+      .topbar .spacer { flex: 1; }
+      .btn {
+        font: inherit; font-weight: 600; cursor: pointer;
+        border-radius: 10px; border: 1px solid transparent;
+        padding: .5rem 1rem; min-height: 2.75rem;
+        display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+        background: var(--chip); color: var(--ink);
+      }
+      .btn:active { transform: translateY(1px); }
+      .btn.primary { background: var(--blue); color: #fff; }
+      .btn.primary:hover { background: var(--blue-dark); }
+      .btn.on-navy { background: #fff; color: var(--navy); }
+      .btn.ghost { background: transparent; border-color: var(--line); }
+      .btn.danger { background: var(--red-bg); color: var(--red); }
+      .btn.small { min-height: 2.4rem; padding: .3rem .7rem; font-size: .9rem; border-radius: 8px; }
+      .btn:disabled { opacity: .55; cursor: wait; }
+
+      /* ---------- Ready-to-assign banner + stats ---------- */
+      .hero { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: .8rem; margin-top: 1rem; }
+      .rta {
+        background: var(--navy); color: #fff; border-radius: var(--radius);
+        padding: 1rem 1.1rem; box-shadow: var(--shadow);
+        display: flex; flex-direction: column; justify-content: center; gap: .1rem;
+      }
+      .rta .k { font-size: .9rem; opacity: .85; font-weight: 600; }
+      .rta .v { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+      .rta .s { font-size: .82rem; opacity: .75; }
+      .rta.neg .v { color: #ffb3b3; }
+      .stat {
+        background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 1rem 1.1rem; box-shadow: var(--shadow);
+        display: flex; flex-direction: column; justify-content: center; gap: .1rem;
+      }
+      .stat .k { font-size: .88rem; color: var(--muted); font-weight: 600; }
+      .stat .v { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.25; }
+      .stat .s { font-size: .8rem; color: var(--muted); }
+      .pos { color: var(--green); } .neg { color: var(--red); }
+
+      /* ---------- Tabs ---------- */
+      .tabs {
+        display: flex; gap: .4rem; margin: 1.1rem 0 1rem;
+        background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .35rem;
+        box-shadow: var(--shadow);
+      }
+      .tabs button {
+        flex: 1; font: inherit; font-weight: 600; cursor: pointer;
+        border: 0; background: transparent; color: var(--muted);
+        border-radius: 9px; padding: .55rem .5rem; min-height: 2.75rem;
+      }
+      .tabs button[aria-selected="true"] { background: var(--navy); color: #fff; }
+
+      /* ---------- Cards & sections ---------- */
+      .card {
+        background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+        box-shadow: var(--shadow); padding: 1.1rem;
+      }
+      .card h2 { margin: 0 0 .2rem; font-size: 1.12rem; font-weight: 700; }
+      .card .sub { color: var(--muted); font-size: .88rem; margin: 0 0 .8rem; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+      .stack { display: grid; gap: .8rem; }
+      section.view { display: none; }
+      section.view.active { display: block; }
+
+      /* ---------- Connection error ---------- */
+      .conn-error {
+        display: none; margin-top: 1rem;
+        background: var(--red-bg); border: 1px solid var(--red); color: var(--ink);
+        border-radius: var(--radius); padding: 1rem 1.1rem;
+      }
+      .conn-error.show { display: block; }
+      .conn-error h2 { margin: 0 0 .3rem; font-size: 1.05rem; color: var(--red); }
+      .conn-error p { margin: .2rem 0; font-size: .92rem; }
+      .conn-error code, .conn-error pre {
+        font-family: ui-monospace, Consolas, monospace; direction: ltr; text-align: left;
+      }
+      .conn-error pre {
+        background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+        padding: .6rem .8rem; overflow-x: auto; font-size: .8rem; white-space: pre-wrap; word-break: break-word;
+      }
+
+      /* ---------- Charts ---------- */
+      .chart-flex { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+      .donut-box { flex: none; margin: 0 auto; }
+      .legend { flex: 1; min-width: 210px; display: grid; gap: .45rem; }
+      .legend .row { display: flex; align-items: center; gap: .55rem; font-size: .93rem; }
+      .legend .sw { width: .8rem; height: .8rem; border-radius: 3px; flex: none; }
+      .legend .amt { margin-inline-start: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .legend .pct { color: var(--muted); font-size: .85rem; min-width: 3.2em; text-align: left; font-variant-numeric: tabular-nums; }
+      .chart-svg { width: 100%; height: auto; display: block; }
+      .chart-svg text { font-family: inherit; }
+      .empty { color: var(--muted); text-align: center; padding: 1.6rem .5rem; font-size: .95rem; }
+
+      /* ---------- Budget rows ---------- */
+      .bhead, .brow {
+        display: grid; grid-template-columns: 1.4fr .8fr .8fr .8fr auto;
+        gap: .35rem .6rem; align-items: center; padding: .55rem .2rem;
+      }
+      .bhead { color: var(--muted); font-size: .83rem; font-weight: 700; border-bottom: 2px solid var(--line); }
+      .brow { border-bottom: 1px solid var(--line); }
+      .brow:last-child { border-bottom: 0; }
+      .brow .cat { font-weight: 700; display: flex; align-items: center; gap: .5rem; }
+      .brow .cat .sw { width: .8rem; height: .8rem; border-radius: 3px; flex: none; }
+      .brow .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+      .brow .avail { font-weight: 700; }
+      .brow .barcell { grid-column: 1 / -1; }
+      .bar { height: .5rem; background: var(--chip); border-radius: 99px; overflow: hidden; }
+      .bar i { display: block; height: 100%; background: var(--blue); border-radius: 99px; }
+      .bar i.over { background: var(--red); }
+      .bar i.done { background: var(--green); }
+      .row-actions { display: flex; gap: .35rem; }
+      .icon-btn {
+        font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--surface-2);
+        color: var(--ink); border-radius: 8px; min-width: 2.6rem; min-height: 2.6rem;
+        display: inline-flex; align-items: center; justify-content: center; font-size: .85rem; font-weight: 600; padding: 0 .5rem;
+      }
+      .icon-btn:hover { border-color: var(--blue); color: var(--blue); }
+      .icon-btn.del:hover { border-color: var(--red); color: var(--red); }
+
+      /* ---------- Transactions ---------- */
+      .tx-list { display: grid; }
+      .tx {
+        display: flex; gap: .8rem; align-items: center;
+        padding: .7rem .2rem; border-bottom: 1px solid var(--line);
+      }
+      .tx:last-child { border-bottom: 0; }
+      .tx .avatar {
+        width: 2.7rem; height: 2.7rem; border-radius: 12px; flex: none;
+        display: flex; align-items: center; justify-content: center;
+        font-weight: 700; font-size: 1.05rem; color: #fff;
+      }
+      .tx .main { flex: 1; min-width: 0; }
+      .tx .t1 { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .tx .t2 { color: var(--muted); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .tx .amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+      /* ---------- Forms ---------- */
+      .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
+      .form-grid .wide { grid-column: span 2; }
+      .field { display: grid; gap: .3rem; }
+      .field label { font-size: .87rem; font-weight: 600; color: var(--muted); }
+      .field input, .field select, .field textarea {
+        font: inherit; color: var(--ink); background: var(--surface-2);
+        border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem; width: 100%;
+      }
+      .field textarea { min-height: 7rem; resize: vertical; }
+      .field input:focus, .field select:focus, .field textarea:focus {
+        outline: 2px solid var(--blue); outline-offset: 0; border-color: var(--blue);
+      }
+      .seg { display: flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: .25rem; gap: .25rem; }
+      .seg button {
+        flex: 1; font: inherit; font-weight: 700; cursor: pointer; border: 0; border-radius: 8px;
+        background: transparent; color: var(--muted); min-height: 2.5rem; padding: .3rem .5rem;
+      }
+      .seg button[aria-pressed="true"].exp { background: var(--red); color: #fff; }
+      .seg button[aria-pressed="true"].inc { background: var(--green); color: #fff; }
+      .form-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; }
+      .filters { display: grid; grid-template-columns: 1.4fr .8fr .8fr; gap: .7rem; margin-bottom: .4rem; }
+
+      /* ---------- Notes ---------- */
+      .notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .8rem; }
+      .note-card { display: flex; flex-direction: column; gap: .4rem; }
+      .note-card h3 { margin: 0; font-size: 1.02rem; }
+      .note-card .body { white-space: pre-wrap; word-break: break-word; color: var(--ink); font-size: .95rem; flex: 1; }
+      .note-card .meta { color: var(--muted); font-size: .8rem; display: flex; align-items: center; gap: .5rem; }
+      .note-card .meta .row-actions { margin-inline-start: auto; }
+
+      /* ---------- Toast & modal ---------- */
+      .toast {
+        position: fixed; bottom: 6.2rem; inset-inline-start: 50%; transform: translateX(50%) translateY(20px);
+        background: var(--navy); color: #fff; padding: .7rem 1.1rem; border-radius: 12px;
+        font-weight: 600; font-size: .95rem; opacity: 0; pointer-events: none; transition: all .25s;
+        z-index: 60; max-width: min(92vw, 480px); text-align: center; box-shadow: var(--shadow);
+      }
+      [dir="rtl"] .toast { transform: translateX(50%) translateY(20px); }
+      .toast.show { opacity: 1; transform: translateX(50%) translateY(0); }
+      .toast.err { background: var(--red); }
+      .modal-back {
+        position: fixed; inset: 0; background: rgba(10, 20, 32, .55);
+        display: none; align-items: center; justify-content: center; z-index: 70; padding: 1rem;
+      }
+      .modal-back.show { display: flex; }
+      .modal {
+        background: var(--surface); color: var(--ink); border-radius: var(--radius);
+        padding: 1.2rem; max-width: 420px; width: 100%; box-shadow: var(--shadow);
+      }
+      .modal h3 { margin: 0 0 .4rem; }
+      .modal p { color: var(--muted); margin: 0 0 1rem; }
+      .modal .form-actions { justify-content: flex-start; }
+
+      .loading { text-align: center; color: var(--muted); padding: 2.2rem 0; }
+      .spin {
+        width: 2rem; height: 2rem; margin: 0 auto .6rem; border-radius: 50%;
+        border: 3px solid var(--line); border-top-color: var(--blue);
+        animation: sp 0.8s linear infinite;
+      }
+      @keyframes sp { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) {
+        .spin { animation: none; }
+        .btn:active { transform: none; }
+        .toast { transition: none; }
+      }
+
+      /* ---------- Category icons & donut detail ---------- */
+      .cat-ic {
+        display: inline-flex; align-items: center; justify-content: center; flex: none;
+        border-radius: 9px; color: #fff;
+      }
+      .cat-ic svg { display: block; }
+      .legend .row { cursor: pointer; border-radius: 9px; padding: .35rem .45rem; margin: 0 -.45rem; border: 0; background: transparent; font: inherit; text-align: inherit; width: calc(100% + .9rem); color: inherit; }
+      .legend .row:hover { background: var(--surface-2); }
+      .legend .row.sel { background: var(--surface-2); outline: 2px solid var(--line); }
+      .donut-detail {
+        display: none; margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .9rem;
+      }
+      .donut-detail.show { display: block; }
+      .donut-detail .dd-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+      .donut-detail .dd-head .name { font-weight: 700; font-size: 1.05rem; }
+      .donut-detail .dd-stats { display: flex; gap: 1.2rem; flex-wrap: wrap; margin-top: .5rem; }
+      .donut-detail .dd-stats .s .k { display: block; font-size: .78rem; color: var(--muted); font-weight: 600; }
+      .donut-detail .dd-stats .s .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+      .donut-detail .dd-tx { margin-top: .6rem; display: grid; gap: .3rem; }
+      .donut-detail .dd-tx .r { display: flex; gap: .6rem; font-size: .9rem; padding: .35rem 0; border-bottom: 1px dashed var(--line); }
+      .donut-detail .dd-tx .r:last-child { border-bottom: 0; }
+      .donut-detail .dd-tx .d { color: var(--muted); font-size: .82rem; }
+      .donut-detail .dd-tx .a { margin-inline-start: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .donut-seg { cursor: pointer; transition: stroke-width .15s; }
+      .donut-seg:focus { outline: none; }
+
+      /* ---------- Responsive ---------- */
+      @media (max-width: 860px) {
+        .hero { grid-template-columns: 1fr 1fr; }
+        .rta { grid-column: span 2; }
+        .grid2 { grid-template-columns: 1fr; }
+        .form-grid { grid-template-columns: 1fr 1fr; }
+        .filters { grid-template-columns: 1fr; }
+      }
+      @media (max-width: 640px) {
+        body { padding-bottom: 6.5rem; }
+        .tabs {
+          position: fixed; bottom: 0; inset-inline: 0; z-index: 50;
+          margin: 0; border-radius: 0; border-inline: 0; border-bottom: 0;
+          padding-bottom: calc(.35rem + env(safe-area-inset-bottom));
+        }
+        .tabs button { font-size: .92rem; }
+        .toast { bottom: 5.6rem; }
+        .bhead { display: none; }
+        .brow { grid-template-columns: 1fr 1fr 1fr; }
+        .brow .cat { grid-column: 1 / -1; }
+        .brow .num::before {
+          content: attr(data-l); display: block;
+          font-size: .74rem; color: var(--muted); font-weight: 600;
+        }
+        .brow .acts { grid-column: 1 / -1; }
+        .form-grid { grid-template-columns: 1fr; }
+        .form-grid .wide { grid-column: span 1; }
+        .hero { grid-template-columns: 1fr 1fr; }
+        .stat .v { font-size: 1.2rem; }
+        .rta .v { font-size: 1.7rem; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="topbar">
+        <div class="topbar-in">
+          <div class="month-pick">
+            <label for="monthSel">الشهر</label>
+            <select id="monthSel" aria-label="الشهر"></select>
+            <select id="yearSel" aria-label="السنة"></select>
+          </div>
+          <span class="conn" id="connPill"><span class="dot"></span><span id="connText">جاري الاتصال بقاعدة البيانات…</span></span>
+          <span class="spacer"></span>
+          <button class="btn on-navy" id="quickAddBtn" type="button">+ إضافة معاملة</button>
+        </div>
+      </header>
+
+      <div class="conn-error" id="connError" role="alert">
+        <h2>في مشكلة في الاتصال بقاعدة البيانات</h2>
+        <p id="connErrorMsg"></p>
+        <div id="connFix" style="display:none">
+          <p>الحل: افتح مشروعك في Supabase ← SQL Editor ← شغّل الأمر ده مرة واحدة عشان تفعّل صلاحيات الجداول لمفتاح التطبيق:</p>
+          <pre id="connFixSql">grant select, insert, update, delete on public.transactions to anon;
+grant select, insert, update, delete on public.budgets to anon;
+grant select, insert, update, delete on public.notes to anon;</pre>
+        </div>
+        <div class="form-actions">
+          <button class="btn primary" id="retryBtn" type="button">إعادة المحاولة</button>
+        </div>
+      </div>
+
+      <div class="hero">
+        <div class="rta" id="rtaCard">
+          <span class="k">جاهز للتوزيع — <span id="rtaMonth"></span></span>
+          <span class="v" id="rtaValue">—</span>
+          <span class="s">دخل الشهر − اللي خصصته في الميزانية</span>
+        </div>
+        <div class="stat">
+          <span class="k">الرصيد الحالي (الكل)</span>
+          <span class="v" id="statBalance">—</span>
+          <span class="s">إجمالي الدخل − إجمالي المصاريف</span>
+        </div>
+        <div class="stat">
+          <span class="k">دخل الشهر</span>
+          <span class="v pos" id="statIncome">—</span>
+          <span class="s" id="statIncomeCount"></span>
+        </div>
+        <div class="stat">
+          <span class="k">مصاريف الشهر</span>
+          <span class="v neg" id="statExpense">—</span>
+          <span class="s" id="statExpenseCount"></span>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="أقسام التطبيق">
+        <button type="button" role="tab" data-view="overview" aria-selected="true">نظرة عامة</button>
+        <button type="button" role="tab" data-view="budget" aria-selected="false">الميزانية</button>
+        <button type="button" role="tab" data-view="tx" aria-selected="false">المعاملات</button>
+        <button type="button" role="tab" data-view="notes" aria-selected="false">المذكرة</button>
+      </nav>
+
+      <!-- ============ OVERVIEW ============ -->
+      <section class="view active" id="view-overview">
+        <div class="stack">
+          <div class="grid2">
+            <div class="card">
+              <h2>المصاريف حسب التصنيف</h2>
+              <p class="sub">دوس على أي جزء في الدائرة أو على تصنيف تحت عشان تشوف تفاصيله</p>
+              <div id="donutWrap"></div>
+              <div id="donutDetail"></div>
+            </div>
+            <div class="card">
+              <h2>الدخل والمصاريف — آخر ٦ شهور</h2>
+              <p class="sub">مقارنة شهرية لحد الشهر المختار</p>
+              <div id="barsWrap"></div>
+            </div>
+          </div>
+          <div class="grid2">
+            <div class="card">
+              <h2>ميزانية الشهر</h2>
+              <p class="sub">المتبقي من كل تصنيف بعد المصاريف</p>
+              <div id="overviewBudgets"></div>
+            </div>
+            <div class="card">
+              <h2>أحدث المعاملات</h2>
+              <p class="sub">آخر حركات سجلتها</p>
+              <div id="overviewTx"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ BUDGET ============ -->
+      <section class="view" id="view-budget">
+        <div class="stack">
+          <div class="card">
+            <h2 id="budgetFormTitle">تخصيص ميزانية</h2>
+            <p class="sub">حدد لكل تصنيف مبلغ الشهر ده — زي YNAB: كل جنيه ليه شغلانة قبل ما تصرفه</p>
+            <form id="budgetForm">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="budgetCategory">التصنيف</label>
+                  <select id="budgetCategory" required></select>
+                </div>
+                <div class="field">
+                  <label for="budgetAmount">المبلغ المخصص (ج.م)</label>
+                  <input type="number" id="budgetAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
+                </div>
+                <div class="field">
+                  <label>الشهر</label>
+                  <input type="text" id="budgetMonthLabel" readonly tabindex="-1" />
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div class="form-actions" style="margin-top:0">
+                    <button class="btn primary" type="submit" id="budgetSubmit">حفظ التخصيص</button>
+                    <button class="btn ghost" type="button" id="budgetCancel" style="display:none">إلغاء التعديل</button>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </div>
+          <div class="card">
+            <h2>ميزانيات <span id="budgetListMonth"></span></h2>
+            <div class="bhead"><span>التصنيف</span><span>المخصص</span><span>المصروف</span><span>المتبقي</span><span></span></div>
+            <div id="budgetList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ TRANSACTIONS ============ -->
+      <section class="view" id="view-tx">
+        <div class="stack">
+          <div class="card">
+            <h2 id="txFormTitle">إضافة معاملة</h2>
+            <form id="txForm">
+              <div class="form-grid">
+                <div class="field">
+                  <label>النوع</label>
+                  <div class="seg" role="group" aria-label="نوع المعاملة">
+                    <button type="button" id="segExpense" class="exp" aria-pressed="true">مصروف</button>
+                    <button type="button" id="segIncome" class="inc" aria-pressed="false">دخل</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="txAmount">المبلغ (ج.م)</label>
+                  <input type="number" id="txAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
+                </div>
+                <div class="field">
+                  <label for="txCategory">التصنيف</label>
+                  <select id="txCategory" required></select>
+                </div>
+                <div class="field">
+                  <label for="txDate">التاريخ</label>
+                  <input type="date" id="txDate" required />
+                </div>
+                <div class="field wide">
+                  <label for="txNote">وصف المعاملة</label>
+                  <input type="text" id="txNote" placeholder="مثال: خضار الأسبوع من السوق" maxlength="200" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button class="btn primary" type="submit" id="txSubmit">حفظ المعاملة</button>
+                <button class="btn ghost" type="button" id="txCancel" style="display:none">إلغاء التعديل</button>
+              </div>
+            </form>
+          </div>
+          <div class="card">
+            <h2>المعاملات</h2>
+            <div class="filters">
+              <div class="field">
+                <label for="txSearch">بحث</label>
+                <input type="search" id="txSearch" placeholder="ابحث في الوصف أو التصنيف…" />
+              </div>
+              <div class="field">
+                <label for="txTypeFilter">النوع</label>
+                <select id="txTypeFilter">
+                  <option value="all">الكل</option>
+                  <option value="expense">مصاريف بس</option>
+                  <option value="income">دخل بس</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="txCatFilter">التصنيف</label>
+                <select id="txCatFilter"><option value="all">كل التصنيفات</option></select>
+              </div>
+            </div>
+            <div class="tx-list" id="txList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ NOTES ============ -->
+      <section class="view" id="view-notes">
+        <div class="stack">
+          <div class="card">
+            <h2 id="noteFormTitle">ملاحظة جديدة</h2>
+            <form id="noteForm">
+              <div class="form-grid">
+                <div class="field wide">
+                  <label for="noteTitle">العنوان</label>
+                  <input type="text" id="noteTitle" placeholder="عنوان الملاحظة" maxlength="150" />
+                </div>
+                <div class="field wide">
+                  <label for="noteSearch">بحث في المذكرة</label>
+                  <input type="search" id="noteSearch" placeholder="ابحث في العناوين والمحتوى…" />
+                </div>
+                <div class="field" style="grid-column: 1 / -1">
+                  <label for="noteContent">المحتوى</label>
+                  <textarea id="noteContent" placeholder="اكتب ملاحظتك أو يومياتك هنا…"></textarea>
+                </div>
+              </div>
+              <div class="form-actions">
+                <button class="btn primary" type="submit" id="noteSubmit">حفظ الملاحظة</button>
+                <button class="btn ghost" type="button" id="noteCancel" style="display:none">إلغاء التعديل</button>
+              </div>
+            </form>
+          </div>
+          <div class="notes-grid" id="notesGrid"></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+
+    <div class="modal-back" id="modalBack">
+      <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle">
+        <h3 id="modalTitle">تأكيد الحذف</h3>
+        <p id="modalText"></p>
+        <div class="form-actions">
+          <button class="btn danger" id="modalConfirm" type="button">أيوه، احذف</button>
+          <button class="btn ghost" id="modalCancel" type="button">إلغاء</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+    (function () {
+      'use strict';
+
+      /* ================= Supabase ================= */
+      var SB_URL = 'https://hmftrefuywubjnrdgapd.supabase.co';
+      var SB_KEY = 'sb_publishable_C0FuHjtkXjLNqKcd-4ucqg_kZFCTwxb';
+
+      function api(path, opts) {
+        opts = opts || {};
+        var headers = {
+          'apikey': SB_KEY,
+          'Authorization': 'Bearer ' + SB_KEY,
+          'Content-Type': 'application/json'
+        };
+        if (opts.prefer) headers['Prefer'] = opts.prefer;
+        return fetch(SB_URL + '/rest/v1/' + path, {
+          method: opts.method || 'GET',
+          headers: headers,
+          body: opts.body ? JSON.stringify(opts.body) : undefined
+        }).then(function (r) {
+          return r.text().then(function (t) {
+            var data = null;
+            try { data = t ? JSON.parse(t) : null; } catch (e) { data = null; }
+            if (!r.ok) {
+              var err = new Error((data && data.message) || ('خطأ ' + r.status));
+              err.code = data && data.code;
+              err.status = r.status;
+              throw err;
+            }
+            return data;
+          });
+        });
+      }
+
+      /* ================= Categories: icon + color ================= */
+      var ICON_PATHS = {
+        utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
+        car: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+        bag: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+        receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M13 16H8"/>',
+        heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h6.27"/>',
+        cap: '<path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.84l8.57 3.91a2 2 0 0 0 1.66 0Z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+        game: '<path d="M6 12h4"/><path d="M8 10v4"/><path d="M15 13h.01"/><path d="M18 11h.01"/><path d="M17.32 5H6.68a4.5 4.5 0 0 0-4.4 5.6l.9 4.5A3 3 0 0 0 6.13 18c.8 0 1.57-.37 2.07-1L10 15h3.99l1.79 2c.5.63 1.27 1 2.08 1a3 3 0 0 0 2.95-2.9l.9-4.5A4.5 4.5 0 0 0 17.32 5Z"/>',
+        home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+        grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+        wallet: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
+        briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+        chart: '<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
+        gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>'
+      };
+      var EXPENSE_CATS = [
+        { name: 'أكل وشرب', color: '#e8833a', icon: 'utensils' },
+        { name: 'مواصلات', color: '#3a7bd5', icon: 'car' },
+        { name: 'تسوق', color: '#8e44ad', icon: 'bag' },
+        { name: 'فواتير', color: '#546e7a', icon: 'receipt' },
+        { name: 'صحة', color: '#d6455b', icon: 'heart' },
+        { name: 'تعليم', color: '#2e9e6b', icon: 'cap' },
+        { name: 'ترفيه', color: '#e84393', icon: 'game' },
+        { name: 'سكن', color: '#a0673c', icon: 'home' },
+        { name: 'أخرى', color: '#8a97a5', icon: 'grid' }
+      ];
+      var INCOME_CATS = [
+        { name: 'راتب', color: '#178a4c', icon: 'wallet' },
+        { name: 'عمل حر', color: '#0e9594', icon: 'briefcase' },
+        { name: 'استثمار', color: '#c9930a', icon: 'chart' },
+        { name: 'هدايا', color: '#d6336c', icon: 'gift' },
+        { name: 'أخرى', color: '#8a97a5', icon: 'grid' }
+      ];
+      function catInfo(name) {
+        var all = EXPENSE_CATS.concat(INCOME_CATS);
+        for (var i = 0; i < all.length; i++) if (all[i].name === name) return all[i];
+        return { name: name || 'أخرى', color: '#8a97a5', icon: 'grid' };
+      }
+      function iconSVG(key, size) {
+        return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON_PATHS[key] || ICON_PATHS.grid) + '</svg>';
+      }
+      function catBadge(name, box, iconSize) {
+        var c = catInfo(name);
+        return '<span class="cat-ic" style="background:' + c.color + ';width:' + box + 'px;height:' + box + 'px">' + iconSVG(c.icon, iconSize) + '</span>';
+      }
+
+      /* ================= State & helpers ================= */
+      function pad(n) { return (n < 10 ? '0' : '') + n; }
+      var now = new Date();
+      var state = {
+        tx: [], budgets: [], notes: [],
+        month: now.getFullYear() + '-' + pad(now.getMonth() + 1),
+        view: 'overview',
+        txType: 'expense',
+        editTxId: null, editBudgetId: null, editNoteId: null,
+        selCat: null,
+        pendingDelete: null,
+        loaded: false
+      };
+      var nf = new Intl.NumberFormat('ar-EG-u-nu-latn');
+      function $(id) { return document.getElementById(id); }
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+        });
+      }
+      function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+      function money(n) { return nf.format(Math.round(n * 100) / 100) + ' ج.م'; }
+      function monthLabel(ym) {
+        var d = new Date(ym + '-15T00:00:00');
+        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' }).format(d);
+      }
+      function monthShort(ym) {
+        var d = new Date(ym + '-15T00:00:00');
+        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'short' }).format(d);
+      }
+      function shiftMonth(ym, delta) {
+        var p = ym.split('-'), y = +p[0], m = +p[1] + delta;
+        while (m < 1) { m += 12; y--; }
+        while (m > 12) { m -= 12; y++; }
+        return y + '-' + pad(m);
+      }
+      function todayStr() {
+        var d = new Date();
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      }
+      function fmtDate(ds) {
+        if (!ds) return '';
+        var d = new Date(String(ds).slice(0, 10) + 'T00:00:00');
+        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+      }
+      function fmtDateTime(ts) {
+        if (!ts) return '';
+        var d = new Date(ts);
+        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+      }
+      function txMonth(t) { return String(t.trans_date || '').slice(0, 7); }
+      function budgetMonth(b) { return String(b.month || '').slice(0, 7); }
+      function monthTx(ym) { return state.tx.filter(function (t) { return txMonth(t) === ym; }); }
+      function sumType(list, type) {
+        return list.reduce(function (s, t) { return t.type === type ? s + num(t.amount) : s; }, 0);
+      }
+      function spentByCat(ym) {
+        var map = {};
+        monthTx(ym).forEach(function (t) {
+          if (t.type === 'expense') map[t.category] = (map[t.category] || 0) + num(t.amount);
+        });
+        return map;
+      }
+      function budgetFor(cat, ym) {
+        for (var i = 0; i < state.budgets.length; i++) {
+          if (state.budgets[i].category === cat && budgetMonth(state.budgets[i]) === ym) return state.budgets[i];
+        }
+        return null;
+      }
+      var toastTimer = null;
+      function toast(msg, isErr) {
+        var el = $('toast');
+        el.textContent = msg;
+        el.className = 'toast show' + (isErr ? ' err' : '');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.className = 'toast'; }, 3200);
+      }
+
+      /* ================= Load from Supabase ================= */
+      function setConn(mode, text) {
+        var pill = $('connPill');
+        pill.className = 'conn' + (mode === 'ok' ? ' ok' : mode === 'bad' ? ' bad' : '');
+        $('connText').textContent = text;
+      }
+      function loadAll() {
+        setConn('', 'جاري الاتصال بقاعدة البيانات…');
+        $('connError').className = 'conn-error';
+        return Promise.all([
+          api('transactions?select=*&order=trans_date.desc,created_at.desc'),
+          api('budgets?select=*'),
+          api('notes?select=*&order=updated_at.desc')
+        ]).then(function (res) {
+          state.tx = res[0] || [];
+          state.budgets = res[1] || [];
+          state.notes = res[2] || [];
+          state.loaded = true;
+          setConn('ok', 'متصل — كل حاجة بتتحفظ في قاعدة البيانات');
+          renderAll();
+        }).catch(function (err) {
+          state.loaded = false;
+          setConn('bad', 'تعذر الاتصال بقاعدة البيانات');
+          var box = $('connError');
+          box.className = 'conn-error show';
+          $('connErrorMsg').textContent = 'السبب: ' + err.message + (err.code ? ' (كود: ' + err.code + ')' : '');
+          $('connFix').style.display = (err.code === '42501' || err.status === 401 || err.status === 403) ? 'block' : 'none';
+          renderAll();
+        });
+      }
+
+      /* ================= Rendering ================= */
+      function renderAll() {
+        $('rtaMonth').textContent = monthLabel(state.month);
+        $('budgetListMonth').textContent = monthLabel(state.month);
+        $('budgetMonthLabel').value = monthLabel(state.month);
+        renderSummary();
+        renderDonut();
+        renderBars();
+        renderBudgets();
+        renderTxList();
+        renderNotes();
+      }
+
+      function renderSummary() {
+        var mList = monthTx(state.month);
+        var inc = sumType(mList, 'income');
+        var exp = sumType(mList, 'expense');
+        var assigned = state.budgets.reduce(function (s, b) {
+          return budgetMonth(b) === state.month ? s + num(b.amount) : s;
+        }, 0);
+        var rta = inc - assigned;
+        var bal = sumType(state.tx, 'income') - sumType(state.tx, 'expense');
+        $('rtaValue').textContent = money(rta);
+        $('rtaCard').className = 'rta' + (rta < 0 ? ' neg' : '');
+        $('statBalance').textContent = money(bal);
+        $('statBalance').className = 'v ' + (bal < 0 ? 'neg' : '');
+        $('statIncome').textContent = money(inc);
+        $('statExpense').textContent = money(exp);
+        $('statIncomeCount').textContent = mList.filter(function (t) { return t.type === 'income'; }).length + ' عملية دخل';
+        $('statExpenseCount').textContent = mList.filter(function (t) { return t.type === 'expense'; }).length + ' عملية مصروف';
+      }
+
+      function pctText(frac) { return nf.format(Math.round(frac * 1000) / 10) + '٪'; }
+
+      function renderDonut() {
+        var wrap = $('donutWrap'), detail = $('donutDetail');
+        var spent = spentByCat(state.month);
+        var cats = Object.keys(spent).filter(function (c) { return spent[c] > 0; })
+          .sort(function (a, b) { return spent[b] - spent[a]; });
+        var total = cats.reduce(function (s, c) { return s + spent[c]; }, 0);
+        if (!total) {
+          state.selCat = null;
+          wrap.innerHTML = '<div class="empty">لسه مفيش مصاريف مسجلة في ' + esc(monthLabel(state.month)) + '<br>أضف أول مصروف وهيظهر توزيعه هنا على طول</div>';
+          detail.className = 'donut-detail';
+          detail.innerHTML = '';
+          return;
+        }
+        if (state.selCat && !spent[state.selCat]) state.selCat = null;
+        var R = 84, C = 2 * Math.PI * R, start = 0, segs = '', legend = '';
+        cats.forEach(function (name) {
+          var info = catInfo(name);
+          var frac = spent[name] / total;
+          var len = frac * C;
+          var vis = Math.max(len - 2.5, 1);
+          var sel = state.selCat === name;
+          var dim = state.selCat && !sel;
+          segs += '<circle class="donut-seg" data-cat="' + esc(name) + '" cx="110" cy="110" r="' + R + '" fill="none" stroke="' + info.color + '" stroke-width="' + (sel ? 40 : 30) + '" stroke-dasharray="' + vis + ' ' + (C - vis) + '" stroke-dashoffset="' + (-start) + '" opacity="' + (dim ? 0.3 : 1) + '"><title>' + esc(name) + ': ' + esc(money(spent[name])) + '</title></circle>';
+          start += len;
+          legend += '<button type="button" class="row' + (sel ? ' sel' : '') + '" data-cat="' + esc(name) + '">' +
+            catBadge(name, 28, 16) +
+            '<span>' + esc(name) + '</span>' +
+            '<span class="amt">' + esc(money(spent[name])) + '</span>' +
+            '<span class="pct">' + esc(pctText(frac)) + '</span></button>';
+        });
+        var centerVal = state.selCat ? money(spent[state.selCat]) : money(total);
+        var centerLbl = state.selCat ? state.selCat : 'إجمالي مصاريف الشهر';
+        wrap.innerHTML = '<div class="chart-flex"><div class="donut-box">' +
+          '<svg width="220" height="220" viewBox="0 0 220 220" role="img" aria-label="رسم دائري لمصاريف الشهر حسب التصنيف">' +
+          '<g transform="rotate(-90 110 110)">' + segs + '</g>' +
+          '<text x="110" y="105" text-anchor="middle" font-size="18" font-weight="700" fill="var(--ink)">' + esc(centerVal) + '</text>' +
+          '<text x="110" y="127" text-anchor="middle" font-size="12" fill="var(--muted)">' + esc(centerLbl) + '</text>' +
+          '</svg></div><div class="legend">' + legend + '</div></div>';
+        wrap.querySelectorAll('[data-cat]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var c = el.getAttribute('data-cat');
+            state.selCat = (state.selCat === c) ? null : c;
+            renderDonut();
+          });
+        });
+        if (!state.selCat) {
+          detail.className = 'donut-detail';
+          detail.innerHTML = '';
+          return;
+        }
+        var cat = state.selCat;
+        var info2 = catInfo(cat);
+        var txs = monthTx(state.month).filter(function (t) { return t.type === 'expense' && t.category === cat; });
+        var b = budgetFor(cat, state.month);
+        var assigned = b ? num(b.amount) : null;
+        var rows = txs.slice(0, 8).map(function (t) {
+          return '<div class="r"><span>' + esc(t.note || 'بدون وصف') + '</span><span class="d">' + esc(fmtDate(t.trans_date)) + '</span><span class="a">' + esc(money(num(t.amount))) + '</span></div>';
+        }).join('');
+        detail.className = 'donut-detail show';
+        detail.innerHTML =
+          '<div class="dd-head">' + catBadge(cat, 34, 20) + '<span class="name">' + esc(cat) + '</span>' +
+          '<span class="pct" style="color:var(--muted)">' + esc(pctText(spent[cat] / total)) + ' من مصاريف الشهر</span></div>' +
+          '<div class="dd-stats">' +
+          '<div class="s"><span class="k">المصروف</span><span class="v">' + esc(money(spent[cat])) + '</span></div>' +
+          '<div class="s"><span class="k">عدد المعاملات</span><span class="v">' + nf.format(txs.length) + '</span></div>' +
+          (assigned !== null
+            ? '<div class="s"><span class="k">المخصص في الميزانية</span><span class="v">' + esc(money(assigned)) + '</span></div>' +
+              '<div class="s"><span class="k">المتبقي</span><span class="v" style="color:' + (assigned - spent[cat] < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(assigned - spent[cat])) + '</span></div>'
+            : '<div class="s"><span class="k">الميزانية</span><span class="v">مش مخصصة الشهر ده</span></div>') +
+          '</div>' +
+          (rows ? '<div class="dd-tx">' + rows + '</div>' : '');
+      }
+
+      function renderBars() {
+        var wrap = $('barsWrap');
+        var months = [];
+        for (var i = 5; i >= 0; i--) months.push(shiftMonth(state.month, -i));
+        var data = months.map(function (ym) {
+          var l = monthTx(ym);
+          return { ym: ym, inc: sumType(l, 'income'), exp: sumType(l, 'expense') };
+        });
+        var max = 0;
+        data.forEach(function (d) { max = Math.max(max, d.inc, d.exp); });
+        if (!max) {
+          wrap.innerHTML = '<div class="empty">لسه مفيش بيانات كفاية للرسم البياني — سجل دخل أو مصاريف وهيظهر هنا</div>';
+          return;
+        }
+        var W = 660, H = 300, base = 252, top = 34, plotH = base - top;
+        var gw = W / 6, barW = 26;
+        var grid = '', bars = '';
+        for (var g = 0; g <= 4; g++) {
+          var gy = base - (plotH * g / 4);
+          var gv = max * g / 4;
+          grid += '<line x1="0" y1="' + gy + '" x2="' + W + '" y2="' + gy + '" stroke="var(--line)" stroke-width="1"/>' +
+            '<text x="2" y="' + (gy - 4) + '" font-size="10.5" fill="var(--muted)">' + esc(nf.format(Math.round(gv))) + '</text>';
+        }
+        data.forEach(function (d, i) {
+          var cx = W - (i + 0.5) * gw;
+          var ih = d.inc / max * plotH, eh = d.exp / max * plotH;
+          if (d.exp > 0) {
+            bars += '<rect x="' + (cx - barW - 3) + '" y="' + (base - eh) + '" width="' + barW + '" height="' + eh + '" rx="4" fill="var(--red)"><title>مصاريف ' + esc(monthLabel(d.ym)) + ': ' + esc(money(d.exp)) + '</title></rect>' +
+              '<text x="' + (cx - 3 - barW / 2) + '" y="' + (base - eh - 6) + '" text-anchor="middle" font-size="11" font-weight="600" fill="var(--red)">' + esc(nf.format(Math.round(d.exp))) + '</text>';
+          }
+          if (d.inc > 0) {
+            bars += '<rect x="' + (cx + 3) + '" y="' + (base - ih) + '" width="' + barW + '" height="' + ih + '" rx="4" fill="var(--green)"><title>دخل ' + esc(monthLabel(d.ym)) + ': ' + esc(money(d.inc)) + '</title></rect>' +
+              '<text x="' + (cx + 3 + barW / 2) + '" y="' + (base - ih - 6) + '" text-anchor="middle" font-size="11" font-weight="600" fill="var(--green)">' + esc(nf.format(Math.round(d.inc))) + '</text>';
+          }
+          bars += '<text x="' + cx + '" y="' + (base + 22) + '" text-anchor="middle" font-size="12" fill="var(--muted)">' + esc(monthShort(d.ym)) + '</text>';
+        });
+        wrap.innerHTML =
+          '<div style="display:flex;gap:1.1rem;margin-bottom:.4rem;font-size:.88rem;font-weight:600">' +
+          '<span><span style="display:inline-block;width:.75rem;height:.75rem;border-radius:3px;background:var(--green);vertical-align:-1px"></span> الدخل</span>' +
+          '<span><span style="display:inline-block;width:.75rem;height:.75rem;border-radius:3px;background:var(--red);vertical-align:-1px"></span> المصاريف</span></div>' +
+          '<svg class="chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="رسم بياني للدخل والمصاريف في آخر ستة شهور">' + grid + bars +
+          '<line x1="0" y1="' + base + '" x2="' + W + '" y2="' + base + '" stroke="var(--muted)" stroke-width="1.5"/></svg>';
+      }
+
+      function budgetRowHTML(cat, withActions) {
+        var spent = spentByCat(state.month)[cat.name] || 0;
+        var b = budgetFor(cat.name, state.month);
+        var assigned = b ? num(b.amount) : 0;
+        var avail = assigned - spent;
+        var pct = assigned > 0 ? (spent / assigned * 100) : (spent > 0 ? 100 : 0);
+        var barCls = spent > assigned && assigned >= 0 && spent > 0 ? 'over' : '';
+        var acts = '';
+        if (withActions) {
+          acts = '<span class="row-actions">' +
+            '<button type="button" class="icon-btn" data-bedit="' + esc(cat.name) + '">' + (b ? 'تعديل' : 'تخصيص') + '</button>' +
+            (b ? '<button type="button" class="icon-btn del" data-bdel="' + esc(b.id) + '" data-bname="' + esc(cat.name) + '">حذف</button>' : '') +
+            '</span>';
+        }
+        return '<div class="brow">' +
+          '<span class="cat">' + catBadge(cat.name, 30, 17) + esc(cat.name) + '</span>' +
+          '<span class="num" data-l="المخصص">' + esc(money(assigned)) + '</span>' +
+          '<span class="num" data-l="المصروف">' + esc(money(spent)) + '</span>' +
+          '<span class="num avail" data-l="المتبقي" style="color:' + (avail < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(avail)) + '</span>' +
+          '<span class="acts">' + acts + '</span>' +
+          '<span class="barcell"><span class="bar"><i class="' + barCls + '" style="width:' + Math.min(pct, 100) + '%"></i></span></span>' +
+          '</div>';
+      }
+
+      function renderBudgets() {
+        $('budgetList').innerHTML = EXPENSE_CATS.map(function (c) { return budgetRowHTML(c, true); }).join('');
+        $('budgetList').querySelectorAll('[data-bedit]').forEach(function (el) {
+          el.addEventListener('click', function () { startEditBudget(el.getAttribute('data-bedit')); });
+        });
+        $('budgetList').querySelectorAll('[data-bdel]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            askDelete('budget', el.getAttribute('data-bdel'), 'ميزانية تصنيف «' + el.getAttribute('data-bname') + '» لشهر ' + monthLabel(state.month));
+          });
+        });
+        var visible = EXPENSE_CATS.filter(function (c) {
+          return budgetFor(c.name, state.month) || (spentByCat(state.month)[c.name] || 0) > 0;
+        });
+        $('overviewBudgets').innerHTML = visible.length
+          ? '<div class="bhead"><span>التصنيف</span><span>المخصص</span><span>المصروف</span><span>المتبقي</span><span></span></div>' + visible.map(function (c) { return budgetRowHTML(c, false); }).join('')
+          : '<div class="empty">لسه مفيش ميزانيات الشهر ده — روح قسم الميزانية وخصص لكل تصنيف مبلغ</div>';
+      }
+
+      function txItemHTML(t) {
+        var info = catInfo(t.category);
+        var isExp = t.type === 'expense';
+        return '<div class="tx">' + catBadge(t.category, 44, 24) +
+          '<div class="main"><div class="t1">' + esc(t.note || t.category) + '</div>' +
+          '<div class="t2">' + esc(t.category) + ' • ' + esc(fmtDate(t.trans_date)) + '</div></div>' +
+          '<span class="amt" style="color:' + (isExp ? 'var(--red)' : 'var(--green)') + '">' + (isExp ? '−' : '+') + ' ' + esc(money(num(t.amount))) + '</span>' +
+          '<span class="row-actions">' +
+          '<button type="button" class="icon-btn" data-tedit="' + esc(t.id) + '">تعديل</button>' +
+          '<button type="button" class="icon-btn del" data-tdel="' + esc(t.id) + '">حذف</button>' +
+          '</span></div>';
+      }
+      function bindTxActions(container) {
+        container.querySelectorAll('[data-tedit]').forEach(function (el) {
+          el.addEventListener('click', function () { startEditTx(el.getAttribute('data-tedit')); });
+        });
+        container.querySelectorAll('[data-tdel]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var t = state.tx.filter(function (x) { return String(x.id) === el.getAttribute('data-tdel'); })[0];
+            askDelete('tx', el.getAttribute('data-tdel'), 'معاملة «' + (t ? (t.note || t.category) : '') + '» بمبلغ ' + (t ? money(num(t.amount)) : ''));
+          });
+        });
+      }
+
+      function renderTxList() {
+        var catSel = $('txCatFilter');
+        var prev = catSel.value || 'all';
+        var present = {};
+        state.tx.forEach(function (t) { present[t.category] = true; });
+        var opts = '<option value="all">كل التصنيفات</option>';
+        EXPENSE_CATS.concat(INCOME_CATS).forEach(function (c) {
+          if (present[c.name]) { opts += '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>'; delete present[c.name]; }
+        });
+        Object.keys(present).forEach(function (c) { opts += '<option value="' + esc(c) + '">' + esc(c) + '</option>'; });
+        catSel.innerHTML = opts;
+        catSel.value = prev;
+        if (catSel.value !== prev) catSel.value = 'all';
+
+        var q = ($('txSearch').value || '').trim();
+        var typeF = $('txTypeFilter').value;
+        var catF = catSel.value;
+        var list = monthTx(state.month).filter(function (t) {
+          if (typeF !== 'all' && t.type !== typeF) return false;
+          if (catF !== 'all' && t.category !== catF) return false;
+          if (q && (t.note || '').indexOf(q) === -1 && (t.category || '').indexOf(q) === -1) return false;
+          return true;
+        });
+        $('txList').innerHTML =
+          '<p class="sub" style="margin:.2rem 0 .4rem">معاملات ' + esc(monthLabel(state.month)) + ' — ' + nf.format(list.length) + ' معاملة</p>' +
+          (list.length ? list.map(txItemHTML).join('') : '<div class="empty">مفيش معاملات مطابقة — جرّب تعديل البحث أو أضف معاملة جديدة</div>');
+        bindTxActions($('txList'));
+
+        var recent = state.tx.slice(0, 6);
+        $('overviewTx').innerHTML = recent.length
+          ? recent.map(txItemHTML).join('')
+          : '<div class="empty">لسه مفيش معاملات — أضف أول معاملة من فوق</div>';
+        bindTxActions($('overviewTx'));
+      }
+
+      function renderNotes() {
+        var q = ($('noteSearch').value || '').trim();
+        var list = state.notes.filter(function (n) {
+          if (!q) return true;
+          return (n.title || '').indexOf(q) !== -1 || (n.content || '').indexOf(q) !== -1;
+        });
+        $('notesGrid').innerHTML = list.length ? list.map(function (n) {
+          return '<div class="card note-card"><h3>' + esc(n.title || 'بدون عنوان') + '</h3>' +
+            '<div class="body">' + esc(n.content || '') + '</div>' +
+            '<div class="meta"><span>آخر تعديل: ' + esc(fmtDateTime(n.updated_at || n.created_at)) + '</span>' +
+            '<span class="row-actions">' +
+            '<button type="button" class="icon-btn" data-nedit="' + esc(n.id) + '">تعديل</button>' +
+            '<button type="button" class="icon-btn del" data-ndel="' + esc(n.id) + '">حذف</button>' +
+            '</span></div></div>';
+        }).join('') : '<div class="card empty">مفيش ملاحظات' + (q ? ' مطابقة للبحث' : ' لسه — اكتب أول ملاحظة من فوق') + '</div>';
+        $('notesGrid').querySelectorAll('[data-nedit]').forEach(function (el) {
+          el.addEventListener('click', function () { startEditNote(el.getAttribute('data-nedit')); });
+        });
+        $('notesGrid').querySelectorAll('[data-ndel]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var n = state.notes.filter(function (x) { return String(x.id) === el.getAttribute('data-ndel'); })[0];
+            askDelete('note', el.getAttribute('data-ndel'), 'ملاحظة «' + (n ? (n.title || 'بدون عنوان') : '') + '»');
+          });
+        });
+      }
+
+      /* ================= Forms & CRUD ================= */
+      function fillSelect(sel, cats, keepVal) {
+        var cur = keepVal ? sel.value : null;
+        sel.innerHTML = cats.map(function (c) { return '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>'; }).join('');
+        if (cur && cats.some(function (c) { return c.name === cur; })) sel.value = cur;
+      }
+      function setTxType(type, keepCat) {
+        state.txType = type;
+        $('segExpense').setAttribute('aria-pressed', type === 'expense' ? 'true' : 'false');
+        $('segIncome').setAttribute('aria-pressed', type === 'income' ? 'true' : 'false');
+        fillSelect($('txCategory'), type === 'expense' ? EXPENSE_CATS : INCOME_CATS, keepCat);
+      }
+      function switchView(view) {
+        state.view = view;
+        document.querySelectorAll('.tabs button').forEach(function (b) {
+          b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false');
+        });
+        document.querySelectorAll('section.view').forEach(function (s) {
+          s.classList.toggle('active', s.id === 'view-' + view);
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      function startEditTx(id) {
+        var t = state.tx.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!t) return;
+        switchView('tx');
+        state.editTxId = t.id;
+        setTxType(t.type, false);
+        $('txCategory').value = t.category;
+        if ($('txCategory').value !== t.category) {
+          $('txCategory').innerHTML += '<option value="' + esc(t.category) + '">' + esc(t.category) + '</option>';
+          $('txCategory').value = t.category;
+        }
+        $('txAmount').value = num(t.amount);
+        $('txDate').value = String(t.trans_date || '').slice(0, 10);
+        $('txNote').value = t.note || '';
+        $('txFormTitle').textContent = 'تعديل معاملة';
+        $('txSubmit').textContent = 'حفظ التعديل';
+        $('txCancel').style.display = '';
+        $('txAmount').focus();
+      }
+      function resetTxForm() {
+        state.editTxId = null;
+        $('txForm').reset();
+        $('txDate').value = todayStr();
+        setTxType('expense', false);
+        $('txFormTitle').textContent = 'إضافة معاملة';
+        $('txSubmit').textContent = 'حفظ المعاملة';
+        $('txCancel').style.display = 'none';
+      }
+      function startEditBudget(catName) {
+        var b = budgetFor(catName, state.month);
+        state.editBudgetId = b ? b.id : null;
+        $('budgetCategory').value = catName;
+        $('budgetAmount').value = b ? num(b.amount) : '';
+        $('budgetFormTitle').textContent = b ? 'تعديل ميزانية «' + catName + '»' : 'تخصيص ميزانية «' + catName + '»';
+        $('budgetSubmit').textContent = 'حفظ التخصيص';
+        $('budgetCancel').style.display = b ? '' : 'none';
+        switchView('budget');
+        $('budgetAmount').focus();
+      }
+      function resetBudgetForm() {
+        state.editBudgetId = null;
+        $('budgetForm').reset();
+        $('budgetFormTitle').textContent = 'تخصيص ميزانية';
+        $('budgetCancel').style.display = 'none';
+      }
+      function startEditNote(id) {
+        var n = state.notes.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!n) return;
+        state.editNoteId = n.id;
+        $('noteTitle').value = n.title || '';
+        $('noteContent').value = n.content || '';
+        $('noteFormTitle').textContent = 'تعديل ملاحظة';
+        $('noteSubmit').textContent = 'حفظ التعديل';
+        $('noteCancel').style.display = '';
+        switchView('notes');
+        $('noteTitle').focus();
+      }
+      function resetNoteForm() {
+        state.editNoteId = null;
+        $('noteTitle').value = '';
+        $('noteContent').value = '';
+        $('noteFormTitle').textContent = 'ملاحظة جديدة';
+        $('noteSubmit').textContent = 'حفظ الملاحظة';
+        $('noteCancel').style.display = 'none';
+      }
+
+      function askDelete(kind, id, label) {
+        state.pendingDelete = { kind: kind, id: id };
+        $('modalText').textContent = 'هتحذف ' + label + ' نهائياً من قاعدة البيانات، ومش هتقدر ترجعها.';
+        $('modalBack').className = 'modal-back show';
+      }
+      function doDelete() {
+        var p = state.pendingDelete;
+        if (!p) return;
+        var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : 'notes';
+        $('modalBack').className = 'modal-back';
+        state.pendingDelete = null;
+        api(table + '?id=eq.' + encodeURIComponent(p.id), { method: 'DELETE' }).then(function () {
+          if (p.kind === 'tx' && String(state.editTxId) === String(p.id)) resetTxForm();
+          if (p.kind === 'note' && String(state.editNoteId) === String(p.id)) resetNoteForm();
+          if (p.kind === 'budget') resetBudgetForm();
+          toast('اتحذفت خلاص');
+          return loadAll();
+        }).catch(function (err) { toast('الحذف فشل: ' + err.message, true); });
+      }
+
+      function busy(btn, on) { if (btn) { btn.disabled = on; } }
+
+      $('txForm').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var amount = num($('txAmount').value);
+        if (!(amount > 0)) { toast('اكتب مبلغ صحيح أكبر من صفر', true); return; }
+        var body = {
+          type: state.txType,
+          amount: amount,
+          category: $('txCategory').value,
+          note: $('txNote').value.trim(),
+          trans_date: $('txDate').value
+        };
+        if (!body.trans_date) { toast('اختار تاريخ المعاملة', true); return; }
+        busy($('txSubmit'), true);
+        var req = state.editTxId
+          ? api('transactions?id=eq.' + encodeURIComponent(state.editTxId), { method: 'PATCH', body: body, prefer: 'return=representation' })
+          : api('transactions', { method: 'POST', body: body, prefer: 'return=representation' });
+        req.then(function () {
+          toast(state.editTxId ? 'اتعدلت المعاملة واتحفظت' : 'اتضافت المعاملة واتحفظت');
+          resetTxForm();
+          return loadAll();
+        }).catch(function (err) { toast('الحفظ فشل: ' + err.message, true); })
+          .then(function () { busy($('txSubmit'), false); });
+      });
+      $('txCancel').addEventListener('click', resetTxForm);
+      $('segExpense').addEventListener('click', function () { setTxType('expense', false); });
+      $('segIncome').addEventListener('click', function () { setTxType('income', false); });
+
+      $('budgetForm').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var cat = $('budgetCategory').value;
+        var amount = num($('budgetAmount').value);
+        if (amount < 0) { toast('اكتب مبلغ صحيح', true); return; }
+        var existing = budgetFor(cat, state.month);
+        var body = { category: cat, amount: amount, month: state.month + '-01', updated_at: new Date().toISOString() };
+        busy($('budgetSubmit'), true);
+        var req;
+        if (state.editBudgetId) {
+          req = api('budgets?id=eq.' + encodeURIComponent(state.editBudgetId), { method: 'PATCH', body: body, prefer: 'return=representation' });
+        } else if (existing) {
+          req = api('budgets?id=eq.' + encodeURIComponent(existing.id), { method: 'PATCH', body: body, prefer: 'return=representation' });
+        } else {
+          req = api('budgets', { method: 'POST', body: body, prefer: 'return=representation' });
+        }
+        req.then(function () {
+          toast('اتحفظت ميزانية «' + cat + '»');
+          resetBudgetForm();
+          return loadAll();
+        }).catch(function (err) { toast('الحفظ فشل: ' + err.message, true); })
+          .then(function () { busy($('budgetSubmit'), false); });
+      });
+      $('budgetCancel').addEventListener('click', resetBudgetForm);
+
+      $('noteForm').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var title = $('noteTitle').value.trim();
+        var content = $('noteContent').value.trim();
+        if (!title && !content) { toast('اكتب عنوان أو محتوى للملاحظة الأول', true); return; }
+        var body = { title: title, content: content, updated_at: new Date().toISOString() };
+        busy($('noteSubmit'), true);
+        var req = state.editNoteId
+          ? api('notes?id=eq.' + encodeURIComponent(state.editNoteId), { method: 'PATCH', body: body, prefer: 'return=representation' })
+          : api('notes', { method: 'POST', body: body, prefer: 'return=representation' });
+        req.then(function () {
+          toast(state.editNoteId ? 'اتعدلت الملاحظة واتحفظت' : 'اتحفظت الملاحظة');
+          resetNoteForm();
+          return loadAll();
+        }).catch(function (err) { toast('الحفظ فشل: ' + err.message, true); })
+          .then(function () { busy($('noteSubmit'), false); });
+      });
+      $('noteCancel').addEventListener('click', resetNoteForm);
+
+      /* ================= Events ================= */
+      document.querySelectorAll('.tabs button').forEach(function (b) {
+        b.addEventListener('click', function () { switchView(b.getAttribute('data-view')); });
+      });
+      function syncMonthPicker() {
+        var p = state.month.split('-');
+        $('monthSel').value = String(+p[1]);
+        $('yearSel').value = p[0];
+      }
+      function onMonthPicker() {
+        state.month = $('yearSel').value + '-' + pad(+$('monthSel').value);
+        state.selCat = null;
+        renderAll();
+      }
+      $('monthSel').addEventListener('change', onMonthPicker);
+      $('yearSel').addEventListener('change', onMonthPicker);
+      $('quickAddBtn').addEventListener('click', function () {
+        switchView('tx');
+        $('txAmount').focus();
+      });
+      $('retryBtn').addEventListener('click', loadAll);
+      $('txSearch').addEventListener('input', renderTxList);
+      $('txTypeFilter').addEventListener('change', renderTxList);
+      $('txCatFilter').addEventListener('change', renderTxList);
+      $('noteSearch').addEventListener('input', renderNotes);
+      $('modalConfirm').addEventListener('click', doDelete);
+      $('modalCancel').addEventListener('click', function () {
+        $('modalBack').className = 'modal-back';
+        state.pendingDelete = null;
+      });
+      $('modalBack').addEventListener('click', function (ev) {
+        if (ev.target === this) { this.className = 'modal-back'; state.pendingDelete = null; }
+      });
+
+      /* ================= Init ================= */
+      (function buildMonthPicker() {
+        var names = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+        $('monthSel').innerHTML = names.map(function (n, i) { return '<option value="' + (i + 1) + '">' + n + '</option>'; }).join('');
+        var yNow = new Date().getFullYear(), ys = '';
+        var nfYear = new Intl.NumberFormat('ar-EG-u-nu-latn', { useGrouping: false });
+        for (var y = yNow - 3; y <= yNow + 3; y++) ys += '<option value="' + y + '">' + nfYear.format(y) + '</option>';
+        $('yearSel').innerHTML = ys;
+      })();
+      syncMonthPicker();
+      $('txDate').value = todayStr();
+      fillSelect($('budgetCategory'), EXPENSE_CATS, false);
+      setTxType('expense', false);
+      renderAll();
+      loadAll();
+    })();
+    </script>
+  </body>
+</html>
