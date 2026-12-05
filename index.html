@@ -331,6 +331,31 @@
       .donut-detail .dd-tx .a { margin-inline-start: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .donut-seg { cursor: pointer; transition: stroke-width .15s; }
       .donut-seg:focus { outline: none; }
+      /* ---------- Period toggle (month / year) ---------- */
+      .period-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin-bottom: .6rem; }
+      .period-seg button { border: 0; background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; font-size: .9rem; padding: .45rem 1.1rem; cursor: pointer; }
+      .period-seg button[aria-pressed="true"] { background: var(--navy); color: var(--navy-ink); }
+      /* ---------- Top lists ---------- */
+      .top-list { display: grid; gap: .15rem; }
+      .tl-row { display: block; width: 100%; border: 0; background: none; font: inherit; color: var(--ink); text-align: right; padding: .55rem .2rem; cursor: pointer; border-radius: 10px; }
+      .tl-row:hover { background: var(--surface-2); }
+      .tl-top { display: flex; align-items: center; gap: .6rem; }
+      .tl-name { font-weight: 700; }
+      .tl-pct { color: var(--muted); font-size: .88rem; }
+      .tl-amt { margin-inline-start: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .tl-bar { display: block; height: 8px; border-radius: 999px; background: var(--chip); margin-top: .45rem; overflow: hidden; }
+      .tl-bar i { display: block; height: 100%; border-radius: 999px; }
+      /* ---------- Calculator ---------- */
+      .calc-card { max-width: 430px; margin: 0 auto; }
+      .calc-display { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .9rem; font-size: 1.7rem; font-weight: 700; text-align: left; direction: ltr; overflow-x: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .calc-display.small { background: none; border: 0; padding: .25rem .9rem 0; font-size: .95rem; color: var(--muted); min-height: 1.4rem; }
+      .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .55rem; margin-top: .7rem; }
+      .calc-grid button { min-height: 3.2rem; font-size: 1.25rem; font-weight: 700; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; }
+      .calc-grid button:active { background: var(--surface-2); }
+      .calc-grid button.op { background: var(--navy); color: var(--navy-ink); border-color: var(--navy); }
+      .calc-grid button.eq { background: var(--green); color: #fff; border-color: var(--green); }
+      .calc-grid button.fn { color: var(--blue); }
+      .calc-grid button.wide { grid-column: span 2; }
 
       /* ---------- Responsive ---------- */
       @media (max-width: 860px) {
@@ -422,6 +447,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         <button type="button" role="tab" data-view="budget" aria-selected="false">الميزانية</button>
         <button type="button" role="tab" data-view="tx" aria-selected="false">المعاملات</button>
         <button type="button" role="tab" data-view="notes" aria-selected="false">المذكرة</button>
+        <button type="button" role="tab" data-view="calc" aria-selected="false">الحاسبة</button>
       </nav>
 
       <!-- ============ OVERVIEW ============ -->
@@ -431,6 +457,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             <div class="card">
               <h2>المصاريف حسب التصنيف</h2>
               <p class="sub">دوس على أي جزء في الدائرة أو على تصنيف تحت عشان تشوف تفاصيله</p>
+              <div class="period-seg" role="group" aria-label="نطاق العرض">
+                <button type="button" data-period="month" aria-pressed="true">الشهر</button>
+                <button type="button" data-period="year" aria-pressed="false">السنة</button>
+              </div>
               <div id="donutWrap"></div>
               <div id="donutDetail"></div>
             </div>
@@ -439,6 +469,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <p class="sub">مقارنة شهرية لحد الشهر المختار</p>
               <div id="barsWrap"></div>
             </div>
+          </div>
+          <div class="card">
+            <h2>أعلى التصنيفات</h2>
+            <p class="sub" id="topListsSub">أكتر تصنيفات صرفت فيها — مرتبة من الأعلى</p>
+            <div class="top-list" id="topLists"></div>
           </div>
           <div class="grid2">
             <div class="card">
@@ -584,6 +619,42 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           <div class="notes-grid" id="notesGrid"></div>
         </div>
       </section>
+
+      <!-- ============ CALCULATOR ============ -->
+      <section class="view" id="view-calc">
+        <div class="stack">
+          <div class="card calc-card">
+            <h2>الحاسبة</h2>
+            <p class="sub">احسب أي حاجة بسرعة — ولو عايز تستخدم الناتج كمبلغ معاملة، دوس على الزرار تحت</p>
+            <div class="calc-display" id="calcExpr" aria-live="polite">0</div>
+            <div class="calc-display small" id="calcPrev"></div>
+            <div class="calc-grid" id="calcGrid">
+              <button type="button" data-k="C" class="fn">C</button>
+              <button type="button" data-k="B" class="fn">⌫</button>
+              <button type="button" data-k="%" class="fn">%</button>
+              <button type="button" data-k="/" class="op">÷</button>
+              <button type="button" data-k="7">7</button>
+              <button type="button" data-k="8">8</button>
+              <button type="button" data-k="9">9</button>
+              <button type="button" data-k="*" class="op">×</button>
+              <button type="button" data-k="4">4</button>
+              <button type="button" data-k="5">5</button>
+              <button type="button" data-k="6">6</button>
+              <button type="button" data-k="-" class="op">−</button>
+              <button type="button" data-k="1">1</button>
+              <button type="button" data-k="2">2</button>
+              <button type="button" data-k="3">3</button>
+              <button type="button" data-k="+" class="op">+</button>
+              <button type="button" data-k="0" class="wide">0</button>
+              <button type="button" data-k=".">.</button>
+              <button type="button" data-k="=" class="eq">=</button>
+            </div>
+            <div class="form-actions">
+              <button class="btn primary" type="button" id="calcUse">استخدام الناتج كمبلغ معاملة</button>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
 
     <div class="toast" id="toast" role="status"></div>
@@ -691,6 +762,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         txType: 'expense',
         editTxId: null, editBudgetId: null, editNoteId: null,
         selCat: null,
+        period: 'month',
         pendingDelete: null,
         loaded: false
       };
@@ -743,6 +815,34 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           if (t.type === 'expense') map[t.category] = (map[t.category] || 0) + num(t.amount);
         });
         return map;
+      }
+      function periodTxList() {
+        if (state.period === 'year') {
+          var y = state.month.slice(0, 4);
+          return state.tx.filter(function (t) { return String(t.trans_date || '').slice(0, 4) === y; });
+        }
+        return monthTx(state.month);
+      }
+      function spentByCatPeriod() {
+        var map = {};
+        periodTxList().forEach(function (t) {
+          if (t.type === 'expense') map[t.category] = (map[t.category] || 0) + num(t.amount);
+        });
+        return map;
+      }
+      function periodLabel() {
+        return state.period === 'year' ? ('سنة ' + state.month.slice(0, 4)) : monthLabel(state.month);
+      }
+      function assignedFor(cat) {
+        if (state.period === 'year') {
+          var y = state.month.slice(0, 4), s = 0, found = false;
+          state.budgets.forEach(function (b) {
+            if (b.category === cat && String(b.month || '').slice(0, 4) === y) { s += num(b.amount); found = true; }
+          });
+          return found ? s : null;
+        }
+        var b = budgetFor(cat, state.month);
+        return b ? num(b.amount) : null;
       }
       function budgetFor(cat, ym) {
         for (var i = 0; i < state.budgets.length; i++) {
@@ -797,6 +897,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('budgetMonthLabel').value = monthLabel(state.month);
         renderSummary();
         renderDonut();
+        renderTopLists();
         renderBars();
         renderBudgets();
         renderTxList();
@@ -826,13 +927,13 @@ grant select, insert, update, delete on public.notes to anon;</pre>
 
       function renderDonut() {
         var wrap = $('donutWrap'), detail = $('donutDetail');
-        var spent = spentByCat(state.month);
+        var spent = spentByCatPeriod();
         var cats = Object.keys(spent).filter(function (c) { return spent[c] > 0; })
           .sort(function (a, b) { return spent[b] - spent[a]; });
         var total = cats.reduce(function (s, c) { return s + spent[c]; }, 0);
         if (!total) {
           state.selCat = null;
-          wrap.innerHTML = '<div class="empty">لسه مفيش مصاريف مسجلة في ' + esc(monthLabel(state.month)) + '<br>أضف أول مصروف وهيظهر توزيعه هنا على طول</div>';
+          wrap.innerHTML = '<div class="empty">لسه مفيش مصاريف مسجلة في ' + esc(periodLabel()) + '<br>أضف أول مصروف وهيظهر توزيعه هنا على طول</div>';
           detail.className = 'donut-detail';
           detail.innerHTML = '';
           return;
@@ -855,9 +956,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             '<span class="pct">' + esc(pctText(frac)) + '</span></button>';
         });
         var centerVal = state.selCat ? money(spent[state.selCat]) : money(total);
-        var centerLbl = state.selCat ? state.selCat : 'إجمالي مصاريف الشهر';
+        var centerLbl = state.selCat ? state.selCat : 'إجمالي مصاريف ' + (state.period === 'year' ? 'السنة' : 'الشهر');
         wrap.innerHTML = '<div class="chart-flex"><div class="donut-box">' +
-          '<svg width="220" height="220" viewBox="0 0 220 220" role="img" aria-label="رسم دائري لمصاريف الشهر حسب التصنيف">' +
+          '<svg width="220" height="220" viewBox="0 0 220 220" role="img" aria-label="رسم دائري لمصاريف ' + (state.period === 'year' ? 'السنة' : 'الشهر') + ' حسب التصنيف">' +
           '<g transform="rotate(-90 110 110)">' + segs + '</g>' +
           '<text x="110" y="105" text-anchor="middle" font-size="18" font-weight="700" fill="var(--ink)">' + esc(centerVal) + '</text>' +
           '<text x="110" y="127" text-anchor="middle" font-size="12" fill="var(--muted)">' + esc(centerLbl) + '</text>' +
@@ -876,25 +977,59 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }
         var cat = state.selCat;
         var info2 = catInfo(cat);
-        var txs = monthTx(state.month).filter(function (t) { return t.type === 'expense' && t.category === cat; });
-        var b = budgetFor(cat, state.month);
-        var assigned = b ? num(b.amount) : null;
+        var txs = periodTxList().filter(function (t) { return t.type === 'expense' && t.category === cat; });
+        var assigned = assignedFor(cat);
         var rows = txs.slice(0, 8).map(function (t) {
           return '<div class="r"><span>' + esc(t.note || 'بدون وصف') + '</span><span class="d">' + esc(fmtDate(t.trans_date)) + '</span><span class="a">' + esc(money(num(t.amount))) + '</span></div>';
         }).join('');
         detail.className = 'donut-detail show';
         detail.innerHTML =
           '<div class="dd-head">' + catBadge(cat, 34, 20) + '<span class="name">' + esc(cat) + '</span>' +
-          '<span class="pct" style="color:var(--muted)">' + esc(pctText(spent[cat] / total)) + ' من مصاريف الشهر</span></div>' +
+          '<span class="pct" style="color:var(--muted)">' + esc(pctText(spent[cat] / total)) + ' من مصاريف ' + (state.period === 'year' ? 'السنة' : 'الشهر') + '</span></div>' +
           '<div class="dd-stats">' +
           '<div class="s"><span class="k">المصروف</span><span class="v">' + esc(money(spent[cat])) + '</span></div>' +
           '<div class="s"><span class="k">عدد المعاملات</span><span class="v">' + nf.format(txs.length) + '</span></div>' +
           (assigned !== null
             ? '<div class="s"><span class="k">المخصص في الميزانية</span><span class="v">' + esc(money(assigned)) + '</span></div>' +
               '<div class="s"><span class="k">المتبقي</span><span class="v" style="color:' + (assigned - spent[cat] < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(assigned - spent[cat])) + '</span></div>'
-            : '<div class="s"><span class="k">الميزانية</span><span class="v">مش مخصصة الشهر ده</span></div>') +
+            : '<div class="s"><span class="k">الميزانية</span><span class="v">' + (state.period === 'year' ? 'المخصص الشهري مش محسوب هنا' : 'مش مخصصة الشهر ده') + '</span></div>') +
           '</div>' +
           (rows ? '<div class="dd-tx">' + rows + '</div>' : '');
+      }
+
+      function renderTopLists() {
+        var wrap = $('topLists');
+        if (!wrap) return;
+        var spent = spentByCatPeriod();
+        var cats = Object.keys(spent).filter(function (c) { return spent[c] > 0; })
+          .sort(function (a, b) { return spent[b] - spent[a]; });
+        var total = cats.reduce(function (s, c) { return s + spent[c]; }, 0);
+        $('topListsSub').textContent = cats.length
+          ? 'أكتر تصنيفات صرفت فيها في ' + periodLabel() + ' — مرتبة من الأعلى'
+          : 'أكتر تصنيفات صرفت فيها — مرتبة من الأعلى';
+        if (!total) {
+          wrap.innerHTML = '<div class="empty">لسه مفيش مصاريف مسجلة في ' + esc(periodLabel()) + '</div>';
+          return;
+        }
+        wrap.innerHTML = cats.map(function (name) {
+          var info = catInfo(name);
+          var frac = spent[name] / total;
+          return '<button type="button" class="tl-row" data-cat="' + esc(name) + '">' +
+            '<span class="tl-top">' + catBadge(name, 44, 24) +
+            '<span class="tl-name">' + esc(name) + '</span>' +
+            '<span class="tl-pct">' + esc(pctText(frac)) + '</span>' +
+            '<span class="tl-amt">' + esc(money(spent[name])) + '</span></span>' +
+            '<span class="tl-bar"><i style="width:' + (frac * 100) + '%;background:' + info.color + '"></i></span>' +
+            '</button>';
+        }).join('');
+        wrap.querySelectorAll('[data-cat]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var c = el.getAttribute('data-cat');
+            state.selCat = (state.selCat === c) ? null : c;
+            renderDonut();
+            $('donutWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        });
       }
 
       function renderBars() {
@@ -1250,9 +1385,109 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       });
       $('noteCancel').addEventListener('click', resetNoteForm);
 
+      /* ================= Calculator ================= */
+      var calc = { expr: '', done: false };
+      function calcEval(expr) {
+        var tokens = [], cur = '';
+        function pushNum() { if (cur !== '' && cur !== '-' && cur !== '+') { tokens.push(parseFloat(cur)); cur = ''; } }
+        for (var i = 0; i < expr.length; i++) {
+          var ch = expr[i];
+          if ((ch >= '0' && ch <= '9') || ch === '.') { cur += ch; continue; }
+          if (ch === '%') {
+            if (cur !== '' && cur !== '-' && cur !== '+') { cur = String(parseFloat(cur) / 100); continue; }
+            if (tokens.length && typeof tokens[tokens.length - 1] === 'number') { tokens[tokens.length - 1] = tokens[tokens.length - 1] / 100; continue; }
+            continue;
+          }
+          if ('+-*/'.indexOf(ch) !== -1) {
+            if (cur === '' && (ch === '-' || ch === '+') && (!tokens.length || typeof tokens[tokens.length - 1] === 'string')) { cur = ch; continue; }
+            pushNum();
+            if (tokens.length && typeof tokens[tokens.length - 1] === 'string') tokens[tokens.length - 1] = ch;
+            else tokens.push(ch);
+          }
+        }
+        pushNum();
+        if (!tokens.length) return NaN;
+        if (typeof tokens[tokens.length - 1] === 'string') tokens.pop();
+        var vals = [], ops = [];
+        function prec(op) { return (op === '+' || op === '-') ? 1 : 2; }
+        function apply() {
+          var op = ops.pop(), b = vals.pop(), a = vals.pop();
+          if (op === '+') vals.push(a + b);
+          else if (op === '-') vals.push(a - b);
+          else if (op === '*') vals.push(a * b);
+          else if (op === '/') vals.push(b === 0 ? NaN : a / b);
+        }
+        tokens.forEach(function (t) {
+          if (typeof t === 'number') vals.push(t);
+          else { while (ops.length && prec(ops[ops.length - 1]) >= prec(t)) apply(); ops.push(t); }
+        });
+        while (ops.length) apply();
+        return vals[0];
+      }
+      function calcRender() {
+        $('calcExpr').textContent = calc.expr === '' ? '0' : calc.expr.replace(/\*/g, '×').replace(/\//g, '÷');
+      }
+      function calcPress(k) {
+        if (k === 'C') { calc.expr = ''; calc.done = false; $('calcPrev').textContent = ''; calcRender(); return; }
+        if (k === 'B') { calc.expr = calc.expr.slice(0, -1); calc.done = false; calcRender(); return; }
+        if (k === '=') {
+          if (!calc.expr) return;
+          var v = calcEval(calc.expr);
+          if (isNaN(v) || !isFinite(v)) { $('calcPrev').textContent = calc.expr.replace(/\*/g, '×').replace(/\//g, '÷'); calc.expr = ''; $('calcExpr').textContent = 'خطأ'; calc.done = true; return; }
+          var r = Math.round(v * 100) / 100;
+          $('calcPrev').textContent = calc.expr.replace(/\*/g, '×').replace(/\//g, '÷') + ' =';
+          calc.expr = String(r);
+          calc.done = true;
+          calcRender();
+          return;
+        }
+        if (calc.done) { calc.done = false; if ((k >= '0' && k <= '9') || k === '.') { calc.expr = ''; $('calcPrev').textContent = ''; } }
+        if (k === '.') {
+          var parts = calc.expr.split(/[+\-*/%]/);
+          if (parts[parts.length - 1].indexOf('.') !== -1) return;
+        }
+        if ('+-*/%'.indexOf(k) !== -1 && calc.expr === '' && k !== '-') return;
+        if ('+-*/'.indexOf(k) !== -1 && calc.expr !== '' && '+-*/'.indexOf(calc.expr[calc.expr.length - 1]) !== -1) {
+          calc.expr = calc.expr.slice(0, -1) + k;
+          calcRender();
+          return;
+        }
+        if (calc.expr.length > 24) return;
+        calc.expr += k;
+        calcRender();
+      }
+      function initCalc() {
+        $('calcGrid').addEventListener('click', function (ev) {
+          var b = ev.target.closest('button[data-k]');
+          if (!b) return;
+          calcPress(b.getAttribute('data-k'));
+        });
+        $('calcUse').addEventListener('click', function () {
+          var v = calcEval(calc.expr);
+          if (calc.expr === '' || isNaN(v) || !isFinite(v)) { toast('احسب ناتج الأول', true); return; }
+          var r = Math.round(v * 100) / 100;
+          switchView('tx');
+          setTxType('expense', false);
+          $('txAmount').value = r;
+          $('txAmount').focus();
+          toast('الناتج ' + money(r) + ' اتحط كمبلغ للمعاملة');
+        });
+      }
+
       /* ================= Events ================= */
       document.querySelectorAll('.tabs button').forEach(function (b) {
         b.addEventListener('click', function () { switchView(b.getAttribute('data-view')); });
+      });
+      document.querySelectorAll('[data-period]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          state.period = b.getAttribute('data-period');
+          state.selCat = null;
+          document.querySelectorAll('[data-period]').forEach(function (x) {
+            x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+          });
+          renderDonut();
+          renderTopLists();
+        });
       });
       function syncMonthPicker() {
         var p = state.month.split('-');
@@ -1297,6 +1532,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('txDate').value = todayStr();
       fillSelect($('budgetCategory'), EXPENSE_CATS, false);
       setTxType('expense', false);
+      initCalc();
       renderAll();
       loadAll();
     })();
