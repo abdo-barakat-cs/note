@@ -1046,6 +1046,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <input type="file" id="importFile" accept="application/json,.json" hidden />
             </div>
           </div>
+          <div class="card" id="wipeBackupCard" style="display:none">
+            <h2>نسخة أمان من مسح سابق</h2>
+            <p class="sub" id="wipeBackupInfo"></p>
+            <div class="backup-row">
+              <button class="btn primary" type="button" id="wipeRestoreBtn">استعادة النسخة دي</button>
+              <button class="btn danger" type="button" id="wipeDiscardBtn">حذف النسخة نهائيًا</button>
+            </div>
+          </div>
         </div>
       </section>
       <section class="view" id="view-rec">
@@ -1399,32 +1407,166 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
         return chain;
       }
-      function wipeLocalAndReload() {
-        _dbPromise = null;
-        /* Safety net: before deleting anything, dump a copy of the local
-           data into localStorage. If the wipe was a mistake (e.g. the
-           wrong account signed in), the data is still recoverable. */
-        try {
-          var dump = {};
-          var chain = Promise.resolve();
-          TABLES.concat(['outbox']).forEach(function (t) {
-            chain = chain.then(function () {
-              return idbGetAll(t).catch(function () { return []; }).then(function (rows) { dump[t] = rows || []; });
-            });
+      /* ---------- Wipe safety net (separate IndexedDB) ----------
+         The wipe backup lives in its OWN database ('note-wipe-backup'),
+         so deleting the main database can never take the backup with
+         it, and it is not capped like localStorage. The old
+         localStorage key is still READ as a legacy fallback for one
+         restore, then deleted. */
+      var WIPE_DB_NAME = 'note-wipe-backup';
+      var _wipeDbPromise = null;
+      function openWipeDB() {
+        if (_wipeDbPromise) return _wipeDbPromise;
+        _wipeDbPromise = new Promise(function (resolve, reject) {
+          var req = indexedDB.open(WIPE_DB_NAME, 1);
+          req.onupgradeneeded = function () {
+            var db = req.result;
+            if (!db.objectStoreNames.contains('backups')) db.createObjectStore('backups', { keyPath: 'id' });
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error || new Error('تعذر فتح نسخة الأمان')); };
+        });
+        _wipeDbPromise.catch(function () { _wipeDbPromise = null; });
+        return _wipeDbPromise;
+      }
+      function saveWipeBackup(dump) {
+        return openWipeDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction('backups', 'readwrite');
+            tx.objectStore('backups').put({ id: 'latest', ts: dump.ts, owner: dump.owner || '', data: dump.data, skippedReceipts: dump.skippedReceipts || [] });
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error || new Error('تعذر حفظ نسخة الأمان')); };
           });
-          chain.then(function () {
+        });
+      }
+      function readLegacyWipeBackup() {
+        try {
+          var raw = localStorage.getItem('note-wipe-backup-v1');
+          if (!raw) return null;
+          var parsed = JSON.parse(raw);
+          if (!parsed || !parsed.data) return null;
+          return { id: 'latest', ts: parsed.ts || '', owner: parsed.owner || '', data: parsed.data, legacy: true, skippedReceipts: parsed.skippedReceipts || [] };
+        } catch (e) { return null; }
+      }
+      function readWipeBackup() {
+        return openWipeDB().then(function (db) {
+          return idbReq(db.transaction('backups', 'readonly').objectStore('backups').get('latest'));
+        }).then(function (rec) {
+          return rec || readLegacyWipeBackup();
+        }).catch(function () { return readLegacyWipeBackup(); });
+      }
+      function deleteWipeBackup() {
+        var p = openWipeDB().then(function (db) {
+          return new Promise(function (resolve) {
+            var tx = db.transaction('backups', 'readwrite');
+            tx.objectStore('backups').delete('latest');
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { resolve(); };
+          });
+        }).catch(function () {});
+        try { localStorage.removeItem('note-wipe-backup-v1'); } catch (e) {}
+        return p;
+      }
+      function deleteWipeDB() {
+        return new Promise(function (resolve) {
+          var del;
+          try { del = indexedDB.deleteDatabase(WIPE_DB_NAME); } catch (e) { resolve(); return; }
+          del.onsuccess = del.onerror = del.onblocked = function () { resolve(); };
+        });
+      }
+      /* Build the wipe dump: all tables + outbox + parked dead-letter
+         ops + receipt photos (blobs only while the total stays under
+         ~1 MB, so the dump itself stays small; skipped receipt ids
+         are recorded so the restore can say so). */
+      function buildWipeDump(owner) {
+        var dump = { ts: new Date().toISOString(), owner: owner || '', data: {}, skippedReceipts: [] };
+        var chain = Promise.resolve();
+        TABLES.concat(['outbox']).forEach(function (t) {
+          chain = chain.then(function () {
+            return idbGetAll(t).catch(function () { return []; }).then(function (rows) { dump.data[t] = rows || []; });
+          });
+        });
+        return chain.then(function () {
+          dump.data.deadOps = readDeadOps();
+          return idbGetAll('receipts').catch(function () { return []; }).then(function (recs) {
+            var total = 0;
+            dump.data.receipts = [];
+            (recs || []).forEach(function (r) {
+              var sz = (r && r.data) ? String(r.data).length : 0;
+              if (total + sz <= 1000000) { dump.data.receipts.push(r); total += sz; }
+              else dump.skippedReceipts.push(String(r.id));
+            });
+            return dump;
+          });
+        });
+      }
+      /* Close the cached main-DB connection (a deleteDatabase only
+         completes once every connection is closed). */
+      function closeMainDB() {
+        if (!_dbPromise) return Promise.resolve();
+        return _dbPromise.then(function (db) {
+          try { db.close(); } catch (e) {}
+          _dbPromise = null;
+        }).catch(function () { _dbPromise = null; });
+      }
+      function deleteMainDB() {
+        return new Promise(function (resolve) {
+          var del;
+          try { del = indexedDB.deleteDatabase(DB_NAME); } catch (e) { resolve(); return; }
+          del.onsuccess = del.onerror = del.onblocked = function () { resolve(); };
+        });
+      }
+      /* Wipe-loop guard: a wipe sets this flag in sessionStorage right
+         before reloading. If the owner STILL mismatches after a wipe,
+         the app must stop and show an error instead of wiping forever.
+         A normal successful login clears the flag. */
+      var WIPE_GUARD_KEY = 'note-wipe-guard-v1';
+      function setWipeGuard() { try { sessionStorage.setItem(WIPE_GUARD_KEY, String(Date.now())); } catch (e) {} }
+      function clearWipeGuard() { try { sessionStorage.removeItem(WIPE_GUARD_KEY); } catch (e) {} }
+      function wipeGuardActive() {
+        try {
+          var v = sessionStorage.getItem(WIPE_GUARD_KEY);
+          return v ? (Date.now() - parseInt(v, 10) < 60000) : false;
+        } catch (e) { return false; }
+      }
+      function showWipeLoopError() {
+        setConn('bad', 'مشكلة في تبديل الحساب');
+        var box = $('connError');
+        if (box) {
+          box.className = 'conn-error show';
+          var msg = $('connErrorMsg');
+          if (msg) msg.textContent = 'حصلت مشكلة في تبديل الحساب — التطبيق وقّف المسح عشان ميفضلش يعيد نفسه. امسح بيانات الموقع من إعدادات المتصفح وبعدين سجّل دخول تاني.';
+        }
+        var fix = $('connFix');
+        if (fix) fix.style.display = 'none';
+      }
+      /* Wipe local data and reload — chained, never racing:
+         (1) record the NEW owner first, so the post-reload owner check
+         sees a match instead of wiping again; (2) dump the safety
+         backup into the separate wipe database; (3) close the main
+         DB connection; (4) delete the main database; (5) reload.
+         No blind timer reload anymore. */
+      function wipeLocalAndReload(newUid) {
+        if (newUid) setOwner(newUid); else setOwner('');
+        setWipeGuard();
+        var ownerNow = getOwner();
+        buildWipeDump(ownerNow).then(function (dump) {
+          return saveWipeBackup(dump).catch(function () {
+            /* Last-resort fallback only: the old tiny localStorage copy. */
             try {
-              var s = JSON.stringify({ ts: new Date().toISOString(), data: dump });
+              var s = JSON.stringify({ ts: dump.ts, owner: dump.owner, data: dump.data });
               if (s.length < 4000000) localStorage.setItem('note-wipe-backup-v1', s);
             } catch (e) {}
-          }).catch(function () {});
-        } catch (e) {}
-        try { localStorage.removeItem(DEAD_KEY); } catch (e) {}
-        try {
-          var del = indexedDB.deleteDatabase(DB_NAME);
-          del.onsuccess = del.onerror = del.onblocked = function () { location.reload(); };
-        } catch (e) { location.reload(); }
-        setTimeout(function () { location.reload(); }, 2000);
+          });
+        }).catch(function () {}).then(function () {
+          /* The parked dead ops are inside the dump now — the old
+             owner's leftovers must not stay on the device. */
+          try { localStorage.removeItem(DEAD_KEY); } catch (e) {}
+          return closeMainDB();
+        }).then(function () {
+          return deleteMainDB();
+        }).then(function () { location.reload(); })
+          .catch(function () { location.reload(); });
       }
       function doLogout() {
         var s = getSession();
@@ -1443,16 +1585,19 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          everything to be gone. Wipes this phone's database and every
          note-* localStorage key (session, owner, PIN, wipe backup). */
       function deleteLocalAll() {
-        _dbPromise = null;
         try {
           var keys = [];
           for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
           keys.forEach(function (k) { if (k && k.indexOf('note-') === 0) localStorage.removeItem(k); });
         } catch (e) {}
-        try {
-          var del = indexedDB.deleteDatabase(DB_NAME);
-          del.onsuccess = del.onerror = del.onblocked = function () { location.reload(); };
-        } catch (e) { location.reload(); }
+        /* The wipe safety backup must go too — a permanent delete
+           leaves nothing behind, not even the safety copy. closeMainDB
+           closes the cached connection first (do NOT null _dbPromise
+           before it — the close needs the reference). */
+        deleteWipeDB().then(function () { return closeMainDB(); })
+          .then(function () { return deleteMainDB(); })
+          .then(function () { location.reload(); })
+          .catch(function () { location.reload(); });
         setTimeout(function () { location.reload(); }, 2000);
       }
       /* Delete the account for good: the Edge Function `delete-account`
@@ -1578,9 +1723,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var p = authMode === 'signup' ? authSignUp(email, pass) : authSignIn(email, pass);
         p.then(function (data) {
           if (data && data.access_token) {
+            /* Capture the PREVIOUS owner BEFORE the session changes:
+               afterLogin compares against it — if a different account
+               just signed in on this device, the local data must be
+               wiped first (the old code overwrote the owner here, so
+               the check could never fire). */
+            var prevOwner = getOwner();
             saveSession(data);
-            if (data.user && data.user.id) setOwner(data.user.id);
-            afterLogin();
+            afterLogin(prevOwner);
           } else {
             /* Signed up but email confirmation is on: no session yet. */
             toast('اتعمل الحساب — بعتنا لينك تأكيد على إيميلك، دوس عليه وبعدين سجّل دخول.');
@@ -1589,14 +1739,22 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }).catch(function (err) { errEl.textContent = authFriendlyError(err); })
           .then(function () { busy($('authSubmit'), false); });
       }
-      function afterLogin() {
+      function afterLogin(prevOwner) {
         var uid = currentUserId();
-        var owner = getOwner();
+        var owner = (prevOwner !== undefined && prevOwner !== null) ? prevOwner : getOwner();
         hideAuth();
         hideAuthBanner();
         updateAccountChip();
-        if (owner && uid && owner !== uid) { wipeLocalAndReload(); return; }
+        if (owner && uid && owner !== uid) {
+          /* A different account signed in on this device: wipe the
+             previous owner's local data (with a safety backup) instead
+             of showing it — and never wipe twice in a row. */
+          if (wipeGuardActive()) { showWipeLoopError(); return; }
+          wipeLocalAndReload(uid);
+          return;
+        }
         if (uid) setOwner(uid);
+        clearWipeGuard();
         toast('أهلاً بيك — بياناتك هتتزامن دلوقتي.');
         claimLocalData().catch(function () {}).then(function () { loadAll(); processPendingOCR(); });
       }
@@ -1607,8 +1765,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (hashResult === 'reset') { authDismissible = true; showAuth('reset'); return Promise.resolve(false); }
         if (s && s.user && s.user.id) {
           var owner = getOwner();
-          if (owner && owner !== s.user.id) { wipeLocalAndReload(); return Promise.resolve(false); }
+          if (owner && owner !== s.user.id) {
+            /* Different account on this device (e.g. signed in through
+               an email link): wipe — unless a wipe already happened
+               moments ago, in which case stop and show an error
+               instead of looping forever. */
+            if (wipeGuardActive()) { showWipeLoopError(); return Promise.resolve(false); }
+            wipeLocalAndReload(s.user.id);
+            return Promise.resolve(false);
+          }
           if (!owner) setOwner(s.user.id);
+          clearWipeGuard();
           hideAuthBanner();
           return claimLocalData().catch(function () {}).then(function () { return true; });
         }
@@ -1732,13 +1899,33 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
       function money(n) { return nf.format(Math.round(n * 100) / 100) + ' ج.م'; }
+      /* Date parsing that NEVER throws and NEVER rolls over: '2026-13-01'
+         or '2026-02-30' are invalid, not next-year/next-month dates.
+         All date display helpers below are total — garbage in, safe
+         text out — so one bad date can never blank the whole render. */
+      function parseYM(s) {
+        var m = /^(\d{4})-(\d{2})$/.exec(String(s || ''));
+        if (!m || +m[2] < 1 || +m[2] > 12) return null;
+        return new Date(+m[1], +m[2] - 1, 15);
+      }
+      function parseYMD(s) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '').slice(0, 10));
+        if (!m) return null;
+        var d = new Date(+m[1], +m[2] - 1, +m[3]);
+        if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) return null;
+        return d;
+      }
       function monthLabel(ym) {
-        var d = new Date(ym + '-15T00:00:00');
-        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' }).format(d);
+        var s = String(ym || '');
+        var d = parseYM(s);
+        if (!d) return s;
+        try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' }).format(d); } catch (e) { return s; }
       }
       function monthShort(ym) {
-        var d = new Date(ym + '-15T00:00:00');
-        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'short' }).format(d);
+        var s = String(ym || '');
+        var d = parseYM(s);
+        if (!d) return s;
+        try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { month: 'short' }).format(d); } catch (e) { return s; }
       }
       function shiftMonth(ym, delta) {
         var p = ym.split('-'), y = +p[0], m = +p[1] + delta;
@@ -1752,18 +1939,21 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function fmtDate(ds) {
         if (!ds) return '';
-        var d = new Date(String(ds).slice(0, 10) + 'T00:00:00');
-        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+        var d = parseYMD(ds);
+        if (!d) return '';
+        try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(d); } catch (e) { return ''; }
       }
       function fmtDateShort(ds) {
         if (!ds) return '';
-        var d = new Date(String(ds).slice(0, 10) + 'T00:00:00');
-        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' }).format(d);
+        var d = parseYMD(ds);
+        if (!d) return '';
+        try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' }).format(d); } catch (e) { return ''; }
       }
       function fmtDateTime(ts) {
         if (!ts) return '';
         var d = new Date(ts);
-        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+        if (isNaN(d.getTime())) return '';
+        try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d); } catch (e) { return ''; }
       }
       function txMonth(t) { return String(t.trans_date || '').slice(0, 7); }
       function budgetMonth(b) { return String(b.month || '').slice(0, 7); }
@@ -2031,12 +2221,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function readDeadOps() {
         try { var v = JSON.parse(localStorage.getItem(DEAD_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
       }
-      function parkDeadOp(entry, err) {
+      function parkDeadOp(entry, err, customToast) {
         var list = readDeadOps();
         list.push({ table: entry.table, op: entry.op, id: entry.id, row: entry.row || null, ts: nowISO(), error: (err && (err.message || ('HTTP ' + err.status))) || 'خطأ' });
         if (list.length > 20) list = list.slice(-20);
         try { localStorage.setItem(DEAD_KEY, JSON.stringify(list)); } catch (e) {}
-        toast('تغيير في «' + entry.table + '» ما اترفعش بسبب خطأ من السيرفر — اتركن على جنب وباقي البيانات هتكمل رفع عادي', true);
+        toast(customToast || ('تغيير في «' + entry.table + '» ما اترفعش بسبب خطأ من السيرفر — اتركن على جنب وباقي البيانات هتكمل رفع عادي'), true);
       }
       /* Push outbox ops IN ORDER (seq). A failed op stops the chain so
          later ops keep their order for the next attempt — except ops the
@@ -2047,6 +2237,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           var chain = Promise.resolve();
           ops.forEach(function (entry) {
             chain = chain.then(function () {
+              var uid = currentUserId();
+              if (entry.op !== 'delete' && entry.row && entry.row.user_id && uid && entry.row.user_id !== uid) {
+                /* This row belongs to a DIFFERENT account: never
+                   re-stamp it and upload it as mine. Drop the op and
+                   park it so it stays visible instead of vanishing. */
+                return idbDelete('outbox', entry.seq).then(function () {
+                  parkDeadOp(entry, { message: 'الصف ده يخص حساب تاني — اتشال من قايمة الرفع' }, 'تغيير يخص حساب تاني اتشال من قايمة الرفع عشان ميترفعش على حسابك');
+                });
+              }
               var req;
               if (entry.op === 'delete') {
                 req = api(entry.table + '?id=eq.' + encodeURIComponent(entry.id), { method: 'DELETE' });
@@ -2181,10 +2380,18 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }).catch(function () { state.receiptIds = {}; });
       }
       function readLocalIntoState() {
+        /* When signed in, rows that belong to a DIFFERENT account must
+           never reach the screen — only the current user's rows and
+           ownerless rows (written while logged out, claimed on login). */
+        var uid = currentUserId();
         return Promise.all(TABLES.map(function (t) { return idbGetAll(t).catch(function () { return []; }); }))
           .then(function (res) {
             var byTable = {};
-            TABLES.forEach(function (t, i) { byTable[t] = res[i] || []; });
+            TABLES.forEach(function (t, i) {
+              var rows = res[i] || [];
+              if (uid) rows = rows.filter(function (r) { return !r.user_id || r.user_id === uid; });
+              byTable[t] = rows;
+            });
             state.tx = byTable.transactions;
             state.budgets = byTable.budgets;
             state.notes = byTable.notes;
@@ -2210,6 +2417,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('connFix').style.display = 'none';
         return readLocalIntoState().then(function () { return loadReceiptIds(); }).then(function () {
           state.loaded = true;
+          rebuildYearOptions();
+          clampMonthToData();
+          refreshWipeBackupUI();
           renderAll();
           updateSyncBadge();
           return syncNow();
@@ -3341,24 +3551,36 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
 
       /* ---------- Budget rollover ---------- */
+      /* Rollover is IDEMPOTENT: the created current-month row carries
+         rolled_from='<prev YYYY-MM>', and a second tap for the same
+         month is a no-op ("تم ترحيل الشهر ده قبل كده"). A manual
+         amount edit afterwards does NOT clear the marker — dbUpdate
+         merges, so the marker stays until the row is deleted or the
+         month changes. The previous month uses effectiveBudget, so a
+         budget that was itself inherited still rolls over. */
       function rollover() {
         var prev = shiftMonth(state.month, -1);
         var spentPrev = spentByCat(prev);
         var jobs = [];
         var total = 0;
+        var alreadyRolled = false;
         expenseCats().forEach(function (c) {
-          var bPrev = budgetFor(c.name, prev);
-          if (!bPrev) return;
-          var rem = num(bPrev.amount) - (spentPrev[c.name] || 0);
+          var effPrev = effectiveBudget(c.name, prev);
+          if (!effPrev) return;
+          var rem = num(effPrev.row.amount) - (spentPrev[c.name] || 0);
           if (rem <= 0) return;
-          total += rem;
           var bCur = budgetFor(c.name, state.month);
+          if (bCur && bCur.rolled_from === prev) { alreadyRolled = true; return; }
+          total += rem;
           var effCur = effectiveBudget(c.name, state.month);
           var newAmt = (effCur ? num(effCur.row.amount) : 0) + rem;
-          var body = { category: c.name, amount: Math.round(newAmt * 100) / 100, month: state.month + '-01', updated_at: new Date().toISOString() };
+          var body = { category: c.name, amount: Math.round(newAmt * 100) / 100, month: state.month + '-01', rolled_from: prev, updated_at: new Date().toISOString() };
           jobs.push(bCur ? dbUpdate('budgets', bCur.id, body) : dbInsert('budgets', body));
         });
-        if (!jobs.length) { toast('مفيش مبلغ متبقي في ' + monthLabel(prev) + ' يترحّل'); return; }
+        if (!jobs.length) {
+          toast(alreadyRolled ? ('تم ترحيل ' + monthLabel(prev) + ' قبل كده — مفيش حاجة تترحّل تاني') : ('مفيش مبلغ متبقي في ' + monthLabel(prev) + ' يترحّل'));
+          return;
+        }
         busy($('rolloverBtn'), true);
         Promise.all(jobs).then(function () {
           toast('تم ترحيل ' + money(total) + ' من ' + monthLabel(prev) + ' لميزانية ' + monthLabel(state.month));
@@ -3385,47 +3607,136 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
         toast('اتصدّرت النسخة الاحتياطية');
       }
+      /* Import validation: a row with a bad date is REJECTED (never
+         upserted), so one corrupt row can no longer break every render
+         with an Invalid Date. transactions need a real YYYY-MM-DD,
+         budgets a real YYYY-MM (their stored month is 'YYYY-MM-01'). */
+      function cleanImportRows(table, rows) {
+        var ok = [], rejected = 0;
+        (rows || []).forEach(function (r) {
+          if (!r || typeof r !== 'object') { rejected++; return; }
+          if (table === 'transactions') {
+            if (!parseYMD(r.trans_date)) { rejected++; return; }
+          } else if (table === 'budgets') {
+            if (!parseYM(String(r.month || '').slice(0, 7))) { rejected++; return; }
+          }
+          ok.push(r);
+        });
+        return { ok: ok, rejected: rejected };
+      }
+      /* Shared import core: file import and wipe-backup restore both
+         go through here, so both get the same validation. Returns a
+         promise resolving to the per-table counts. */
+      function importBackupData(data) {
+        var tables = [
+          { key: 'transactions', table: 'transactions', label: 'معاملة' },
+          { key: 'budgets', table: 'budgets', label: 'ميزانية' },
+          { key: 'notes', table: 'notes', label: 'ملاحظة' },
+          { key: 'targets', table: 'targets', label: 'هدف' },
+          { key: 'recurring', table: 'recurring', label: 'قاعدة متكررة' },
+          { key: 'custom_categories', table: 'custom_categories', label: 'تصنيف مخصص' },
+          { key: 'debts', table: 'debts', label: 'دين' }
+        ];
+        var counts = {}, failed = [], rejected = 0;
+        var chain = Promise.resolve();
+        tables.forEach(function (t) {
+          var rows = Array.isArray(data[t.key]) ? data[t.key] : [];
+          var cleaned = cleanImportRows(t.table, rows);
+          rejected += cleaned.rejected;
+          if (!cleaned.ok.length) { counts[t.key] = 0; return; }
+          chain = chain.then(function () {
+            return upsertRows(t.table, cleaned.ok).then(function (n) {
+              counts[t.key] = n;
+              if (!n) failed.push(t.label);
+            });
+          });
+        });
+        return chain.then(function () {
+          var parts = [];
+          if (counts.transactions) parts.push(counts.transactions + ' معاملة');
+          if (counts.budgets) parts.push(counts.budgets + ' ميزانية');
+          if (counts.notes) parts.push(counts.notes + ' ملاحظة');
+          if (counts.targets) parts.push(counts.targets + ' هدف');
+          if (counts.recurring) parts.push(counts.recurring + ' قاعدة متكررة');
+          if (counts.custom_categories) parts.push(counts.custom_categories + ' تصنيف مخصص');
+          if (counts.debts) parts.push(counts.debts + ' دين');
+          toast(parts.length ? 'تم الاستيراد: ' + parts.join('، ') : 'مفيش بيانات جديدة في الملف');
+          if (rejected) toast('اترفض ' + rejected + ' صف بسبب تواريخ بايظة', true);
+          if (failed.length) toast('متقدرش تستورد: ' + failed.join('، ') + ' — شغّل ملف SQL الأول', true);
+          return loadAll().then(function () { return counts; });
+        });
+      }
       function importBackup(file) {
         var reader = new FileReader();
         reader.onload = function () {
           var data;
           try { data = JSON.parse(reader.result); } catch (e) { toast('الملف مش نسخة احتياطية صحيحة', true); return; }
-          var tables = [
-            { key: 'transactions', table: 'transactions', label: 'معاملة' },
-            { key: 'budgets', table: 'budgets', label: 'ميزانية' },
-            { key: 'notes', table: 'notes', label: 'ملاحظة' },
-            { key: 'targets', table: 'targets', label: 'هدف' },
-            { key: 'recurring', table: 'recurring', label: 'قاعدة متكررة' },
-            { key: 'custom_categories', table: 'custom_categories', label: 'تصنيف مخصص' },
-            { key: 'debts', table: 'debts', label: 'دين' }
-          ];
-          var counts = {}, failed = [];
-          var chain = Promise.resolve();
-          tables.forEach(function (t) {
-            var rows = Array.isArray(data[t.key]) ? data[t.key] : [];
-            if (!rows.length) { counts[t.key] = 0; return; }
-            chain = chain.then(function () {
-              return upsertRows(t.table, rows).then(function (n) {
-                counts[t.key] = n;
-                if (!n) failed.push(t.label);
-              });
-            });
-          });
-          chain.then(function () {
-            var parts = [];
-            if (counts.transactions) parts.push(counts.transactions + ' معاملة');
-            if (counts.budgets) parts.push(counts.budgets + ' ميزانية');
-            if (counts.notes) parts.push(counts.notes + ' ملاحظة');
-            if (counts.targets) parts.push(counts.targets + ' هدف');
-            if (counts.recurring) parts.push(counts.recurring + ' قاعدة متكررة');
-            if (counts.custom_categories) parts.push(counts.custom_categories + ' تصنيف مخصص');
-            if (counts.debts) parts.push(counts.debts + ' دين');
-            toast(parts.length ? 'تم الاستيراد: ' + parts.join('، ') : 'مفيش بيانات جديدة في الملف');
-            if (failed.length) toast('متقدرش تستورد: ' + failed.join('، ') + ' — شغّل ملف SQL الأول', true);
-            return loadAll();
-          });
+          importBackupData(data);
         };
         reader.readAsText(file);
+      }
+
+      /* ---------- Wipe safety backup: restore / discard ----------
+         The card in the backup view appears only when a wipe backup
+         exists. Restore imports it through the same validated path as
+         a file import (bad dates rejected), puts the saved receipt
+         photos back, then DELETES the backup — a safety copy is
+         single-use, so it can never linger for the next user of the
+         device. The old outbox ops inside the dump are NOT re-queued:
+         the restored table rows are re-synced by the import itself,
+         and a stale delete op must not delete what was just restored. */
+      function refreshWipeBackupUI() {
+        var card = $('wipeBackupCard');
+        if (!card) return;
+        readWipeBackup().then(function (rec) {
+          if (!rec || !rec.data) { card.style.display = 'none'; return; }
+          var n = 0;
+          TABLES.forEach(function (t) { n += (rec.data[t] && rec.data[t].length) ? rec.data[t].length : 0; });
+          var skipped = (rec.skippedReceipts && rec.skippedReceipts.length) ? (' — ' + rec.skippedReceipts.length + ' صورة إيصال متخزنتش عشان حجمها كبير') : '';
+          $('wipeBackupInfo').textContent = 'اتحفظت ' + (fmtDateTime(rec.ts) || '') + ' وفيها ' + n + ' صف من بياناتك' + skipped + '. استرجعها لو المسح كان غلط، أو احذفها نهائيًا.';
+          card.style.display = '';
+        }).catch(function () { card.style.display = 'none'; });
+      }
+      function restoreWipeBackup() {
+        busy($('wipeRestoreBtn'), true);
+        readWipeBackup().then(function (rec) {
+          if (!rec || !rec.data) { toast('مفيش نسخة أمان محفوظة'); return null; }
+          return importBackupData(rec.data).then(function () {
+            var recs = rec.data.receipts || [];
+            var chain = Promise.resolve();
+            recs.forEach(function (r) {
+              chain = chain.then(function () { return idbPut('receipts', r).catch(function () {}); });
+            });
+            return chain;
+          }).then(function () {
+            return deleteWipeBackup();
+          }).then(function () {
+            toast('تمت استعادة نسخة الأمان واتحذفت من الجهاز');
+            refreshWipeBackupUI();
+            return loadAll();
+          });
+        }).catch(function (err) {
+          toast('الاستعادة فشلت: ' + (err && err.message ? err.message : 'خطأ'), true);
+        }).then(function () { busy($('wipeRestoreBtn'), false); });
+      }
+      function discardWipeBackup() {
+        /* Two-step confirm: first tap arms the button, second tap
+           (within 3 seconds) really deletes the safety copy. */
+        var btn = $('wipeDiscardBtn');
+        if (!btn || btn.getAttribute('data-armed') !== '1') {
+          if (btn) {
+            btn.setAttribute('data-armed', '1');
+            btn.textContent = 'متأكد؟ دوس تاني للحذف';
+            setTimeout(function () {
+              if (btn) { btn.removeAttribute('data-armed'); btn.textContent = 'حذف النسخة نهائيًا'; }
+            }, 3000);
+          }
+          return;
+        }
+        deleteWipeBackup().then(function () {
+          toast('اتحذفت نسخة الأمان نهائيًا');
+          refreshWipeBackupUI();
+        });
       }
 
       /* ================= Calculator ================= */
@@ -4625,13 +4936,69 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           renderTopLists();
         });
       });
+      /* Year range comes from the DATA (oldest/newest year in
+         transactions + budgets), never just "current ±3" — otherwise
+         an old month reached via jumpToTx/goToBudgetMonth has no year
+         option, the picker goes blank, and the next change builds
+         state.month = '-MM'. With no data at all, fall back to
+         current year ±3. */
+      function dataYearRange() {
+        var minY = null, maxY = null;
+        function consider(y) {
+          y = +y;
+          if (!y || y < 1000 || y > 9999) return;
+          if (minY === null || y < minY) minY = y;
+          if (maxY === null || y > maxY) maxY = y;
+        }
+        state.tx.forEach(function (t) { consider(String(t.trans_date || '').slice(0, 4)); });
+        state.budgets.forEach(function (b) { consider(String(b.month || '').slice(0, 4)); });
+        var yNow = new Date().getFullYear();
+        if (minY === null) return { min: yNow - 3, max: yNow + 3 };
+        return { min: Math.min(minY, yNow - 1), max: Math.max(maxY, yNow + 1) };
+      }
+      function rebuildYearOptions() {
+        var r = dataYearRange();
+        var nfYear = new Intl.NumberFormat('ar-EG-u-nu-latn', { useGrouping: false });
+        var ys = '';
+        for (var y = r.min; y <= r.max; y++) ys += '<option value="' + y + '">' + nfYear.format(y) + '</option>';
+        $('yearSel').innerHTML = ys;
+      }
+      /* Repair state.month if it is garbage or outside the available
+         years (e.g. an old '-MM' value): never leave an invalid month. */
+      function clampMonthToData() {
+        var parts = String(state.month || '').split('-');
+        var y = +parts[0], m = +parts[1];
+        var now = new Date();
+        if (!y || y < 1000 || y > 9999 || !m || m < 1 || m > 12) {
+          state.month = now.getFullYear() + '-' + pad(now.getMonth() + 1);
+          return;
+        }
+        var r = dataYearRange();
+        if (y < r.min) y = r.min;
+        else if (y > r.max) y = r.max;
+        state.month = y + '-' + pad(m);
+      }
       function syncMonthPicker() {
+        clampMonthToData();
         var p = state.month.split('-');
         $('monthSel').value = String(+p[1]);
         $('yearSel').value = p[0];
+        if ($('yearSel').value !== p[0]) {
+          /* The year option is missing (data arrived after the picker
+             was built): rebuild from the data and try again. */
+          rebuildYearOptions();
+          $('yearSel').value = p[0];
+        }
       }
       function onMonthPicker() {
-        state.month = $('yearSel').value + '-' + pad(+$('monthSel').value);
+        var y = +$('yearSel').value, m = +$('monthSel').value;
+        if (!y || y < 1000 || y > 9999 || !m || m < 1 || m > 12) {
+          /* Invalid pick (e.g. blank year): ignore it and restore the
+             picker to the current month instead of building '-MM'. */
+          syncMonthPicker();
+          return;
+        }
+        state.month = y + '-' + pad(m);
         state.selCat = null;
         renderAll();
       }
@@ -4772,6 +5139,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       });
       $('exportBtn').addEventListener('click', exportBackup);
       $('importBtn').addEventListener('click', function () { $('importFile').click(); });
+      $('wipeRestoreBtn').addEventListener('click', restoreWipeBackup);
+      $('wipeDiscardBtn').addEventListener('click', discardWipeBackup);
       $('importFile').addEventListener('change', function () {
         if (this.files && this.files[0]) importBackup(this.files[0]);
         this.value = '';
@@ -4811,10 +5180,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       (function buildMonthPicker() {
         var names = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
         $('monthSel').innerHTML = names.map(function (n, i) { return '<option value="' + (i + 1) + '">' + n + '</option>'; }).join('');
-        var yNow = new Date().getFullYear(), ys = '';
-        var nfYear = new Intl.NumberFormat('ar-EG-u-nu-latn', { useGrouping: false });
-        for (var y = yNow - 3; y <= yNow + 3; y++) ys += '<option value="' + y + '">' + nfYear.format(y) + '</option>';
-        $('yearSel').innerHTML = ys;
+        rebuildYearOptions();
       })();
       syncMonthPicker();
       $('txDate').value = todayStr();
