@@ -3417,7 +3417,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return Math.max.apply(null, pool);
         }
         var total = null;
-        var totalWords = /الإجمالي|الإجمالى|المجموع|الصافي|المستحق|الحساب|إجمالي|المبلغ الكلي|المبلغ الإجمالي|المبلغ الاجمالي|الإجمالي الكلي|total|amount due|grand total|net total|total amount/i;
+        var totalWords = /الإجمالي|الإجمالى|المجموع|الصافي|المستحق|الحساب|إجمالي|المبلغ الكلي|المبلغ الإجمالي|المبلغ الاجمالي|الإجمالي الكلي|المبلغ المستحق|إجمالي المبلغ|صافي المبلغ|القيمة الإجمالية|المطلوب|total|amount due|grand total|net total|total amount|amount paid|amount payable|total payable|balance due/i;
         for (var i = 0; i < lines.length; i++) {
           if (totalWords.test(lines[i])) {
             total = pickTotal(numsOf(lines[i]));
@@ -3427,22 +3427,40 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           }
         }
         /* Second chance: a line naming a currency with a number on it.
-           Keep the LAST such line — totals print at the bottom. */
+           Prefer a currency number that equals the sum of two other
+           numbers on the receipt (155 + 6 = 161) — that is the total,
+           cross-checked by arithmetic. Otherwise take the LAST such line:
+           totals print at the bottom. */
         if (total == null) {
-          for (var j = 0; j < lines.length; j++) {
-            if (/جنيه|ج\.م|egp|l\.e\.|ر\.س|د\.إ/i.test(lines[j])) {
-              var cand = pickTotal(numsOf(lines[j]));
-              if (cand != null) total = cand;
+          var currencyCands = [];
+          var allNums = [];
+          lines.forEach(function (l) {
+            var ns = numsOf(l).filter(function (v) { return !(v >= 1900 && v <= 2100 && v === Math.floor(v)); });
+            ns.forEach(function (n) { allNums.push(n); });
+            if (/جنيه|ج\.م|egp|l\.e\.|ر\.س|د\.إ|\$|€|£/i.test(l)) {
+              var c = pickTotal(numsOf(l));
+              if (c != null) currencyCands.push(c);
+            }
+          });
+          var sumMatch = null;
+          for (var a = 0; a < allNums.length && sumMatch == null; a++) {
+            for (var b = a + 1; b < allNums.length && sumMatch == null; b++) {
+              var s = allNums[a] + allNums[b];
+              for (var c2 = 0; c2 < currencyCands.length; c2++) {
+                if (Math.abs(currencyCands[c2] - s) < 0.51) { sumMatch = currencyCands[c2]; break; }
+              }
             }
           }
+          if (sumMatch != null) total = sumMatch;
+          else if (currencyCands.length) total = currencyCands[currencyCands.length - 1];
         }
         /* No confident total -> null. The app must NEVER guess a total from
            the biggest number on the receipt (that was inventing numbers). */
-        var skipWords = /ضريبة|خصم|الباقي|المتبقي|المدفوع|المبلغ|نقدا|نقداً|كاش|فيزا|ماستر|أقل قيمة|اقل قيمة|الحد الأدنى|minimum|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
+        var skipWords = /ضريبة|خصم|الباقي|المتبقي|المدفوع|المبلغ|نقدا|نقداً|كاش|فيزا|ماستر|تحويل|إلى حساب|الى حساب|حساب رقم|account no|أقل قيمة|اقل قيمة|الحد الأدنى|minimum|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
         var items = [];
         lines.forEach(function (l) {
           if (totalWords.test(l) || skipWords.test(l)) return;
-          var m = l.match(/^(.*?)\s+([\d.,]+)\s*(?:جنيه|ج\.م|EGP|L\.E\.|ر\.س|د\.إ)?\s*$/i);
+          var m = l.match(/^(.*?)\s+([\d.,]+)\s*(?:جنيه|ج\.م|EGP|L\.E\.|ر\.س|د\.إ|\$|€|£)?\s*$/i);
           if (!m) return;
           var name = cleanItemName(m[1]);
           var price = parseFloat(m[2].replace(/,/g, ''));
@@ -3452,7 +3470,31 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           if (price >= 10000 && !/[\u0600-\u06FF]/.test(name) && !/\s/.test(name)) return;
           if (!isNaN(price) && price > 0 && price < 100000) items.push(name);
         });
-        return { total: total, items: items.slice(0, 6) };
+        /* Merchant / store name: the first line that is only words, no
+           digits — receipts print the brand at the top, whatever the
+           receipt shape. Generic headers are skipped. */
+        var merchant = '';
+        var genericHead = /فاتورة|إيصال|نسخة|شكرا|شكراً|thank|welcome|receipt|invoice/i;
+        for (var k = 0; k < lines.length; k++) {
+          var lk = lines[k];
+          if (totalWords.test(lk) || skipWords.test(lk) || genericHead.test(lk)) continue;
+          if (/[0-9٠-٩]/.test(lk)) continue;
+          var ck = lk.replace(/[*#\-_=+|\\\/(){}\[\]<>~^`'"]+/g, ' ').replace(/\s+/g, ' ').trim();
+          if (ck.length < 3) continue;
+          var mkLetters = (ck.match(/[\u0600-\u06FFA-Za-z]/g) || []).length;
+          if (mkLetters / ck.length < 0.7) continue;
+          merchant = ck;
+          break;
+        }
+        return { total: total, items: items.slice(0, 6), merchant: merchant };
+      }
+      /* Description text for a parsed receipt: merchant first, then what
+         was bought — "Fawry — شحن الكارت ب". Empty when nothing readable. */
+      function receiptNoteText(parsed) {
+        var parts = [];
+        if (parsed.merchant) parts.push(parsed.merchant);
+        (parsed.items || []).forEach(function (it) { parts.push(it); });
+        return parts.join(' — ');
       }
       /* Receipt words (Arabic + English) -> expense category. The category
          with the most word hits in the receipt text wins; null if none hit. */
@@ -3461,7 +3503,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         { cat: 'مواصلات', words: ['بنزين', 'وقود', 'أوبر', 'كريم', 'تاكسي', 'تاكسى', 'مترو', 'مواصلات', 'محطة', 'باص', 'أتوبيس', 'uber', 'taxi', 'fuel', 'petrol', 'metro', 'transport', 'gas station'] },
         { cat: 'تسوق', words: ['ملابس', 'حذاء', 'سوبر ماركت', 'كارفور', 'هايبر', 'ماركت', 'مول', 'shopping', 'clothes', 'shoes', 'supermarket', 'market', 'mall', 'store'] },
         { cat: 'إلكترونيات', words: ['موبايل', 'لابتوب', 'لاب توب', 'شاحن', 'سماعة', 'سماعات', 'تليفزيون', 'تلفزيون', 'شاشة', 'كيبورد', 'ماوس', 'هاتف', 'ايفون', 'آيفون', 'سامسونج', 'تابلت', 'mobile', 'laptop', 'charger', 'headphone', 'earbud', 'phone', 'iphone', 'samsung', 'tablet', 'screen', 'keyboard', 'mouse'] },
-        { cat: 'فواتير', words: ['كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'فاتورة', 'فاتوره', 'electricity', 'water', 'internet', 'phone bill', 'bill'] },
+        { cat: 'فواتير', words: ['كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'فاتورة', 'فاتوره', 'شحن', 'رصيد', 'تعبئة', 'فوري', 'fawry', 'فودافون', 'اورنج', 'اتصالات', 'vodafone', 'orange', 'top up', 'recharge', 'electricity', 'water', 'internet', 'phone bill', 'bill'] },
         { cat: 'صحة', words: ['صيدلية', 'صيدليه', 'دواء', 'دكتور', 'مستشفى', 'علاج', 'عيادة', 'pharmacy', 'medicine', 'doctor', 'hospital', 'clinic'] },
         { cat: 'تعليم', words: ['كتاب', 'مكتبة', 'مكتبه', 'كورس', 'مدرسة', 'جامعة', 'book', 'course', 'school', 'library'] },
         { cat: 'ترفيه', words: ['سينما', 'لعبة', 'لعبه', 'بلايستيشن', 'فيلم', 'تذكرة', 'تذكره', 'ملاهي', 'cinema', 'game', 'movie', 'ticket', 'playstation'] },
@@ -3519,24 +3561,109 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           img.src = dataUrl;
         });
       }
-      /* OCR a receipt image (data URL) -> { total, items, text }. Shared by
-         the live form flow and the deferred offline flow below. */
-      function recognizeReceiptDataUrl(dataUrl, quiet) {
-        return loadTesseract().then(function () {
-          return preprocessForOCR(dataUrl);
-        }).then(function (cleanUrl) {
-          return Tesseract.recognize(cleanUrl, 'ara+eng', {
-            logger: function (m) {
-              if (!quiet && m && m.status === 'recognizing text') ocrStatus('جارٍ قراءة الإيصال... ' + Math.round((m.progress || 0) * 100) + '٪');
-            },
-            tessedit_pageseg_mode: '6',
-            preserve_interword_spaces: '1'
-          });
+      /* Rotate an image (data URL) by 0/90/180/270 degrees. Used to
+         straighten sideways or upside-down receipt photos. */
+      function rotateImageDataUrl(dataUrl, degrees) {
+        return new Promise(function (resolve) {
+          if (!degrees) { resolve(dataUrl); return; }
+          var img = new Image();
+          img.onerror = function () { resolve(dataUrl); };
+          img.onload = function () {
+            try {
+              var rad = degrees * Math.PI / 180;
+              var swap = (degrees === 90 || degrees === 270);
+              var cv = document.createElement('canvas');
+              cv.width = swap ? img.naturalHeight : img.naturalWidth;
+              cv.height = swap ? img.naturalWidth : img.naturalHeight;
+              var ctx = cv.getContext('2d');
+              ctx.translate(cv.width / 2, cv.height / 2);
+              ctx.rotate(rad);
+              ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+              resolve(cv.toDataURL('image/jpeg', 0.9));
+            } catch (e) { resolve(dataUrl); }
+          };
+          img.src = dataUrl;
+        });
+      }
+      /* Detect the photo's orientation (Tesseract OSD). Returns 0/90/180/
+         270, or 0 when it cannot tell — the score fallback below covers it. */
+      function detectOrientation(dataUrl) {
+        return new Promise(function (resolve) {
+          try {
+            var p = Tesseract.detect(dataUrl);
+            if (p && typeof p.then === 'function') {
+              p.then(function (res) {
+                var d = res && res.data ? res.data : {};
+                var deg = d.orientation_degrees || 0;
+                var conf = d.orientation_confidence || 0;
+                resolve(conf >= 50 && (deg === 90 || deg === 180 || deg === 270) ? deg : 0);
+              }).catch(function () { resolve(0); });
+            } else { resolve(0); }
+          } catch (e) { resolve(0); }
+        });
+      }
+      /* How readable is an OCR result? Real text has many letters and a
+         total/currency; a wrong rotation is mostly symbols and fragments. */
+      function scoreReceiptText(text) {
+        var t = String(text || '');
+        var letters = (t.match(/[\u0600-\u06FFA-Za-z]/g) || []).length;
+        var digits = (t.match(/[0-9٠-٩]/g) || []).length;
+        var symbols = (t.match(/[^ \n\r\u0600-\u06FFA-Za-z0-9٠-٩.,:;/%\-]/g) || []).length;
+        var score = letters + digits * 0.5 - symbols * 0.5;
+        if (/الإجمالي|المجموع|المبلغ الكلي|total/i.test(t)) score += 40;
+        if (/جنيه|EGP|ج\.م/i.test(t)) score += 15;
+        return score;
+      }
+      /* One OCR pass over an image -> parsed receipt { total, items,
+         merchant, text, score }. */
+      function ocrOnce(url, quiet) {
+        return Tesseract.recognize(url, 'ara+eng', {
+          logger: function (m) {
+            if (!quiet && m && m.status === 'recognizing text') ocrStatus('جارٍ قراءة الإيصال... ' + Math.round((m.progress || 0) * 100) + '٪');
+          },
+          tessedit_pageseg_mode: '6',
+          preserve_interword_spaces: '1'
         }).then(function (res) {
           var text = res && res.data && res.data.text ? res.data.text : '';
           var parsed = parseReceiptText(text);
           parsed.text = text;
+          parsed.score = scoreReceiptText(text);
           return parsed;
+        });
+      }
+      /* OCR a receipt image (data URL) -> { total, items, merchant, text }.
+         Shared by the live form flow and the deferred offline flow below.
+         Reads the receipt the way a person does: first find which way is
+         up (orientation detection), read it, and if the result looks like
+         garbage, try the other rotations and keep the most readable one —
+         so a sideways or upside-down photo still works. */
+      function recognizeReceiptDataUrl(dataUrl, quiet) {
+        return loadTesseract().then(function () {
+          return preprocessForOCR(dataUrl);
+        }).then(function (cleanUrl) {
+          return detectOrientation(cleanUrl).then(function (deg) {
+            return { cleanUrl: cleanUrl, deg: deg };
+          });
+        }).then(function (ctx) {
+          return rotateImageDataUrl(ctx.cleanUrl, ctx.deg).then(function (url) {
+            return { cleanUrl: ctx.cleanUrl, url: url, deg: ctx.deg };
+          });
+        }).then(function (ctx) {
+          return ocrOnce(ctx.url, quiet).then(function (best) {
+            if (best.score >= 20) return best;
+            var queue = [0, 90, 180, 270].filter(function (d) { return d !== ctx.deg; });
+            var chain = Promise.resolve(best);
+            queue.forEach(function (d) {
+              chain = chain.then(function (current) {
+                return rotateImageDataUrl(ctx.cleanUrl, d).then(function (u) {
+                  return ocrOnce(u, true);
+                }).then(function (cand) {
+                  return cand.score > current.score ? cand : current;
+                }).catch(function () { return current; });
+              });
+            });
+            return chain;
+          });
         });
       }
       /* ---------- Deferred OCR: receipts attached while offline ----------
@@ -3575,7 +3702,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 return idbGet('transactions', entry.id).then(function (tx) {
                   if (!tx) return;
                   var patch = {};
-                  if ((!tx.note || !String(tx.note).trim()) && parsed.items.length) patch.note = parsed.items.join('، ');
+                  var noteText = receiptNoteText(parsed);
+                  if ((!tx.note || !String(tx.note).trim()) && noteText) patch.note = noteText;
                   if (tx.type === 'expense' && !entry.catTouched) {
                     var cat = detectReceiptCategory(parsed.text || '');
                     if (cat && cat !== tx.category) patch.category = cat;
@@ -3614,13 +3742,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             var amt = $('txAmount');
             if (amt && !num(amt.value)) amt.value = parsed.total;
             var note = $('txNote');
-            if (note && parsed.items.length && !note.value.trim()) note.value = parsed.items.join('، ');
+            var nt = receiptNoteText(parsed);
+            if (note && nt && !note.value.trim()) note.value = nt;
             var catMsg = '';
             if (state.txType === 'expense' && !txCategoryTouched) {
               var cat = detectReceiptCategory(parsed.text || '');
               if (cat && setTxCategory(cat)) catMsg = ' — التصنيف: ' + cat;
             }
-            ocrStatus('اتقرأ الإيصال: المبلغ ' + money(parsed.total) + (parsed.items.length ? ' — ' + parsed.items.join('، ') : '') + catMsg + ' (راجعهم قبل الحفظ)');
+            var nt2 = receiptNoteText(parsed);
+            ocrStatus('اتقرأ الإيصال: المبلغ ' + money(parsed.total) + (nt2 ? ' — ' + nt2 : '') + catMsg + ' (راجعهم قبل الحفظ)');
           } else {
             ocrStatus('مقدرتش أقرأ المبلغ من الإيصال — اكتبه بنفسك، والصورة هتترفق عادي');
           }
