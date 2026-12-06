@@ -84,9 +84,8 @@
         color: var(--navy-ink);
         margin: 0 -1rem;
         padding: .9rem 1rem;
-        position: relative;
       }
-      .topbar-in { max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding-left: 3.5rem; }
+      .topbar-in { max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
       .topbar label { font-size: .85rem; opacity: .85; }
       .month-pick {
         display: flex; align-items: center; gap: .5rem;
@@ -166,36 +165,6 @@
       .drawer-month .dm-name { display: block; font-weight: 700; }
       .drawer-month .dm-meta { display: block; font-size: .82rem; color: var(--muted); margin-top: .15rem; }
 
-      /* ---------- Reminder bell: pinned to the far top-left ---------- */
-      .bell-wrap {
-        position: absolute; top: 50%; left: 1rem; transform: translateY(-50%);
-        z-index: 61;
-      }
-      .bell-btn {
-        position: relative; width: 2.75rem; height: 2.75rem; border-radius: 50%;
-        border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12);
-        color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0;
-      }
-      .bell-btn:hover { background: rgba(255,255,255,.22); }
-      .bell-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-      .bell-btn svg { width: 1.35rem; height: 1.35rem; }
-      .bell-badge {
-        position: absolute; top: -4px; left: -4px; min-width: 1.15rem; height: 1.15rem;
-        border-radius: 999px; background: #dc2626; color: #fff;
-        font-size: .68rem; font-weight: 700; line-height: 1.15rem; text-align: center; padding: 0 .2rem;
-        border: 2px solid var(--navy); font-variant-numeric: tabular-nums;
-      }
-      .bell-badge.soon { background: #0d9488; }
-      .bell-panel {
-        position: absolute; top: calc(100% + .5rem); left: 0; z-index: 60;
-        width: min(22rem, calc(100vw - 2rem)); max-height: 62vh; overflow-y: auto; overflow-x: hidden;
-        background: var(--surface); color: var(--ink);
-        border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
-        padding: .9rem 1rem;
-      }
-      .bell-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .6rem; }
-      .bell-panel-head h3 { margin: 0; font-size: 1rem; }
-      .bell-panel .empty { color: var(--muted); font-size: .9rem; }
       .btn {
         font: inherit; font-weight: 600; cursor: pointer;
         border-radius: 10px; border: 1px solid transparent;
@@ -644,16 +613,6 @@
           <span class="sync-badge" id="syncBadge" style="display:none">⏳ في تغييرات لسه مرفعتش — هتترفع لما النت يرجع</span>
           <button class="btn on-navy" id="quickAddBtn" type="button">+ إضافة معاملة</button>
           <button class="btn on-navy" id="accountBtn" type="button">تسجيل دخول</button>
-          <div class="bell-wrap">
-            <button class="bell-btn" id="bellBtn" type="button" aria-label="التذكيرات" aria-expanded="false" aria-controls="bellPanel">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
-              <span class="bell-badge" id="bellBadge" style="display:none">0</span>
-            </button>
-            <div class="bell-panel" id="bellPanel" style="display:none" role="dialog" aria-label="التذكيرات">
-              <div class="bell-panel-head"><h3>التذكيرات</h3><button type="button" class="btn small ghost" id="bellClose" aria-label="إغلاق">✕</button></div>
-              <div id="bellRemindList"></div>
-            </div>
-          </div>
         </div>
       </header>
 
@@ -3508,8 +3467,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function remindWindow(r) { return r.remind_days == null ? 1 : num(r.remind_days); }
       /* Recurring items due now (overdue or inside their remind window),
-         soonest first. One source of truth for the overview card, the
-         bell badge and the bell panel. */
+         soonest first. One source of truth for the reminders view and
+         the drawer badge. */
       function dueReminders() {
         var today = new Date();
         var items = [];
@@ -3549,40 +3508,6 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           wrap.innerHTML = items.map(remindRowHtml).join('');
           wireRemPayButtons(wrap);
         }
-        updateBellBadge(items);
-        if ($('bellPanel') && $('bellPanel').style.display !== 'none') renderBellList(items);
-      }
-      /* Bell badge: the count of due reminders. Red when anything is
-         overdue or due today, teal when only upcoming; hidden when none. */
-      function updateBellBadge(items) {
-        var badge = $('bellBadge');
-        if (!badge) return;
-        items = items || dueReminders();
-        var urgent = items.filter(function (x) { return x.info.overdue || x.info.daysUntil === 0; }).length;
-        badge.style.display = items.length ? '' : 'none';
-        badge.textContent = String(items.length);
-        badge.classList.toggle('soon', items.length > 0 && urgent === 0);
-        $('bellBtn').setAttribute('aria-label', items.length
-          ? 'التذكيرات: ' + items.length + ' مستحقة'
-          : 'التذكيرات: مفيش حاجة مستحقة');
-      }
-      function renderBellList(items) {
-        var list = $('bellRemindList');
-        if (!list) return;
-        items = items || dueReminders();
-        if (!items.length) {
-          list.innerHTML = '<div class="empty">مفيش تذكيرات مستحقة قريب — التذكيرات هتظهر هنا قبل موعدها</div>';
-          return;
-        }
-        list.innerHTML = items.map(remindRowHtml).join('');
-        wireRemPayButtons(list);
-      }
-      function setBellOpen(open) {
-        var panel = $('bellPanel'), btn = $('bellBtn');
-        if (!panel || !btn) return;
-        if (open) renderBellList();
-        panel.style.display = open ? '' : 'none';
-        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
       }
       function payRecurringNow(id) {
         var r = state.recurring.filter(function (x) { return String(x.id) === String(id); })[0];
@@ -3606,8 +3531,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (!due.length) return;
         var urgent = due.filter(function (r) { var i = remindInfo(r, today); return i.daysUntil === 0 || i.overdue; });
         toast(urgent.length
-          ? 'تذكير: ' + urgent.length + ' معاملة متكررة مستحقة النهاردة — دوس على الجرس فوق على الشمال'
-          : 'تذكير: ' + due.length + ' معاملة متكررة مستحقة قريب — دوس على الجرس فوق على الشمال');
+          ? 'تذكير: ' + urgent.length + ' معاملة متكررة مستحقة النهاردة — افتح القائمة ☰ من فوق على اليمين'
+          : 'تذكير: ' + due.length + ' معاملة متكررة مستحقة قريب — افتح القائمة ☰ من فوق على اليمين');
       }
 
       /* ================= Debts / loans (memo tracker — never touches the balance) ================= */
@@ -4545,21 +4470,6 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('drawerMonths').addEventListener('click', function (ev) {
         var b = ev.target.closest('[data-bmonth]');
         if (b) goToBudgetMonth(b.getAttribute('data-bmonth'));
-      });
-      /* Reminder bell: tap to open the panel, tap again / outside / ✕ /
-         Escape to close. The panel re-renders on every renderReminders
-         while open, so "تم الدفع" stays in sync with the overview card. */
-      $('bellBtn').addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        setBellOpen($('bellPanel').style.display === 'none');
-      });
-      $('bellClose').addEventListener('click', function () { setBellOpen(false); });
-      document.addEventListener('click', function (ev) {
-        var wrap = document.querySelector('.bell-wrap');
-        if (wrap && !wrap.contains(ev.target)) setBellOpen(false);
-      });
-      document.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Escape') setBellOpen(false);
       });
       $('authBannerLogin').addEventListener('click', function () { authDismissible = true; showAuth('login'); });
       $('authSubmit').addEventListener('click', submitAuth);
