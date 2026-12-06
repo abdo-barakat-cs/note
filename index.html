@@ -3507,11 +3507,62 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          receipt says "شحن كارت الكهرباء", not "155". */
       var RECEIPT_OP_WORDS = ['شحن', 'دفع', 'سداد', 'تحويل', 'شراء', 'سحب', 'إيداع', 'ايداع', 'تجديد', 'اشتراك', 'تبرع', 'حجز', 'توصيل', 'فاتورة', 'فاتوره', 'كارت', 'رصيد', 'قسط', 'باقة', 'خدمة', 'خدمه', 'كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'موبايل', 'تأمين', 'قرض', 'pay', 'payment', 'transfer', 'recharge', 'top up', 'bill', 'subscription', 'purchase', 'withdraw', 'deposit', 'booking', 'delivery', 'service', 'electricity', 'water', 'internet', 'phone'];
       var RECEIPT_ACTION_WORDS = ['شحن', 'دفع', 'سداد', 'تحويل', 'شراء', 'سحب', 'إيداع', 'ايداع', 'تجديد', 'اشتراك', 'تبرع', 'حجز', 'pay', 'payment', 'transfer', 'recharge', 'purchase', 'withdraw', 'deposit'];
+      /* Words two receipt words can be glued into by OCR ("كارتالكهرباء",
+         "نسخةالعميل"): split a token at a known word when both halves
+         stay real words (>=3 letters). The "ال" prefix alone never
+         splits ("الكهرباء" stays whole). */
+      var RECEIPT_SPLIT_WORDS = RECEIPT_OP_WORDS.concat(['نسخة', 'العميل', 'الرقم', 'المرجعي', 'المبلغ', 'الكلي', 'عملية', 'ناجحة', 'ناجحه', 'شكرا', 'شكراً', 'فاتورة', 'فاتوره', 'إيصال', 'ايصال', 'الإجمالي', 'الاجمالي', 'المستحق', 'ضريبة', 'خصم', 'رسوم', 'الباقي', 'نقدا', 'كاش', 'فيزا', 'تاريخ', 'فرع', 'كود', 'رقم']);
+      function splitMergedWords(s) {
+        return String(s || '').split(' ').map(function (tok) {
+          var out = [tok];
+          var changed = true;
+          while (changed) {
+            changed = false;
+            var next = [];
+            out.forEach(function (t) {
+              if (changed) { next.push(t); return; }
+              var done = false;
+              var low = t.toLowerCase();
+              for (var i = 0; i < RECEIPT_SPLIT_WORDS.length && !done; i++) {
+                var w = RECEIPT_SPLIT_WORDS[i];
+                if (w.length < 3 || w.indexOf(' ') !== -1) continue;
+                var wl = w.toLowerCase();
+                if (t.length > w.length + 2 && low.indexOf(wl) === 0) {
+                  var rest = t.slice(w.length);
+                  if (/^[\u0600-\u06FFA-Za-z]{3,}$/.test(rest)) { next.push(t.slice(0, w.length), rest); done = true; changed = true; }
+                } else if (t.length > w.length + 2 && low.lastIndexOf(wl) === t.length - w.length) {
+                  var head = t.slice(0, t.length - w.length);
+                  if (/^[\u0600-\u06FFA-Za-z]{3,}$/.test(head)) { next.push(head, t.slice(t.length - w.length)); done = true; changed = true; }
+                }
+              }
+              if (!done) next.push(t);
+            });
+            out = next;
+          }
+          return out.join(' ');
+        }).join(' ');
+      }
+      /* Drop leading garbage tokens before the first operation word:
+         OCR often mangles the word before it ("يأ ستخدام كارت الكهرباء"
+         -> "كارت الكهرباء"). Only used for operation phrases, never for
+         item names (a bought item need not contain an operation word). */
+      function trimPhraseToOp(p) {
+        var toks = String(p || '').split(' ').filter(function (x) { return x; });
+        for (var i = 0; i < toks.length; i++) {
+          var low = toks[i].toLowerCase();
+          var isOp = false;
+          RECEIPT_OP_WORDS.forEach(function (w) { if (low.indexOf(w.toLowerCase()) !== -1) isOp = true; });
+          if (isOp) return toks.slice(i).join(' ');
+        }
+        return p;
+      }
       /* Clean one line into a readable phrase: drop the price, the
          account/reference number, filler words (باستخدام...) and trailing
          particles (the "ب" in "شحن الكارت ب"). */
       function cleanPhrase(line) {
         var s = normalizeDigits(String(line || ''));
+        s = s.replace(/[\u200E\u200F\u061C\uFEFF]/g, '');
+        s = splitMergedWords(s);
         s = s.replace(/\s+[\d.,]+\s*(?:جنيه|ج\.م|EGP|L\.E\.|ر\.س|د\.إ|\$|€|£)?\s*$/i, '');
         s = s.replace(/\s+\d{4,}\s*$/, '');
         s = s.replace(/[*#\-_=+|\\\/(){}\[\]<>~^`'"]+/g, ' ');
@@ -3524,7 +3575,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         return s;
       }
       function parseReceiptText(text) {
-        var lines = String(text || '').split('\n').map(function (l) { return normalizeDigits(l).trim(); }).filter(function (l) { return l; });
+        /* Collapse whitespace runs: OCR prints labels far apart ("المبلغ
+           الكلي" with a wide gap), and a total label must still match. */
+        var lines = String(text || '').split('\n').map(function (l) { return normalizeDigits(l).replace(/\s+/g, ' ').trim(); }).filter(function (l) { return l; });
         function numsOf(s) {
           var m = s.match(/[\d.,]+/g) || [];
           return m.map(function (x) {
@@ -3600,15 +3653,39 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var merchant = '';
         var merchantLine = '';
         var genericHead = /فاتورة|إيصال|نسخة|شكرا|شكراً|thank|welcome|receipt|invoice/i;
+        /* A merchant name OCR'd with a stray fragment glued on ("Fawryيو"):
+           drop a trailing different-script fragment off the first token. */
+        function cleanMerchantName(s) {
+          var toks = splitMergedWords(String(s || '').replace(/[\u200E\u200F\u061C\uFEFF]/g, '')).split(' ').filter(function (x) { return x; });
+          if (!toks.length) return s;
+          var m = toks[0].match(/^([A-Za-z]{2,})([\u0600-\u06FF]{1,3})$/);
+          if (m) toks[0] = m[1];
+          else {
+            var m2 = toks[0].match(/^([\u0600-\u06FF]{2,})([A-Za-z]{1,3})$/);
+            if (m2) toks[0] = m2[1];
+          }
+          while (toks.length > 1 && toks[toks.length - 1].length <= 1) toks.pop();
+          return toks.join(' ');
+        }
         for (var k = 0; k < lines.length; k++) {
           var lk = lines[k];
           if (totalWords.test(lk) || skipWords.test(lk) || genericHead.test(lk)) continue;
           if (/[0-9٠-٩]/.test(lk)) continue;
+          /* A line naming TWO operation words ("كارت الكهرباء") is an
+             operation, not a shop name — it must stay available as a
+             description phrase. A real company name carries at most one
+             ("شركة الكهرباء" stays a merchant). */
+          var lkLow = lk.toLowerCase();
+          var lkMatched = [];
+          RECEIPT_OP_WORDS.forEach(function (w) { if (lkLow.indexOf(w.toLowerCase()) !== -1) lkMatched.push(w.toLowerCase()); });
+          /* Spelling variants of one word ("كهرباء"/"كهربا") count once. */
+          lkMatched = lkMatched.filter(function (w, i) { return !lkMatched.some(function (o, j) { return j !== i && o.length > w.length && o.indexOf(w) !== -1; }); });
+          if (lkMatched.length >= 2) continue;
           var ck = lk.replace(/[*#\-_=+|\\\/(){}\[\]<>~^`'"]+/g, ' ').replace(/\s+/g, ' ').trim();
           if (ck.length < 3) continue;
           var mkLetters = (ck.match(/[\u0600-\u06FFA-Za-z]/g) || []).length;
           if (mkLetters / ck.length < 0.7) continue;
-          merchant = ck;
+          merchant = cleanMerchantName(ck);
           merchantLine = lk;
           break;
         }
@@ -3621,8 +3698,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         lines.forEach(function (l) {
           if (l === merchantLine) return;
           if (phraseSkip.test(l) || totalWords.test(l)) return;
-          var p = cleanPhrase(l);
+          var p = trimPhraseToOp(cleanPhrase(l));
           if (!p) return;
+          /* A bare generic word ("فاتورة" alone) says nothing — drop it;
+             it only counts inside a real phrase ("دفع فاتورة مياه"). */
+          if (/^(فاتورة|فاتوره|إيصال|ايصال)$/.test(p)) return;
           var low = p.toLowerCase();
           var hits = 0;
           RECEIPT_OP_WORDS.forEach(function (w) { if (low.indexOf(w.toLowerCase()) !== -1) hits++; });
@@ -3660,12 +3740,18 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           var added = addWords(t);
           if (added) main.push(added);
         });
+        /* Item names only fill in when no operation phrase was found:
+           when the description already says what was done, item names
+           can only add OCR garbage ("نحنرذ"). A receipt with no phrases
+           (restaurant, shop) still describes itself through its items. */
         var rest = [];
-        (parsed.items || []).forEach(function (it) {
-          if (rest.length >= 3) return;
-          var added = addWords(it);
-          if (added) rest.push(added);
-        });
+        if (!main.length) {
+          (parsed.items || []).forEach(function (it) {
+            if (rest.length >= 3) return;
+            var added = addWords(it);
+            if (added) rest.push(added);
+          });
+        }
         var desc = main.join(' ');
         if (rest.length) desc = desc ? desc + '، ' + rest.join('، ') : rest.join('، ');
         var parts = [];
