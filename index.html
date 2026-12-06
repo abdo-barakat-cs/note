@@ -3380,8 +3380,27 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         el.style.display = show === false ? 'none' : '';
         if (msg != null) el.textContent = msg;
       }
+      /* Arabic-Indic / Persian digits + Arabic separators -> ASCII, so
+         Egyptian receipts written with ١٢٣ are parsed like 123. */
+      function normalizeDigits(s) {
+        return String(s || '')
+          .replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); })
+          .replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); })
+          .replace(/٫/g, '.').replace(/٬/g, ',');
+      }
+      /* Keep only names that look like real words (mostly Arabic/Latin
+         letters). OCR gibberish (symbols, digits, fragments) is dropped
+         instead of being written into the transaction description. */
+      function cleanItemName(name) {
+        var n = String(name || '').replace(/[*#\-_=+|\\\/(){}\[\]<>~^`'"]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (n.length < 2) return '';
+        var letters = (n.match(/[\u0600-\u06FFA-Za-z]/g) || []).length;
+        if (letters < 2) return '';
+        if (letters / n.length < 0.6) return '';
+        return n;
+      }
       function parseReceiptText(text) {
-        var lines = String(text || '').split('\n').map(function (l) { return l.trim(); }).filter(function (l) { return l; });
+        var lines = String(text || '').split('\n').map(function (l) { return normalizeDigits(l).trim(); }).filter(function (l) { return l; });
         function numsOf(s) {
           var m = s.match(/[\d.,]+/g) || [];
           return m.map(function (x) {
@@ -3389,31 +3408,44 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             return (isNaN(v) || v <= 0 || v >= 100000) ? null : v;
           }).filter(function (v) { return v != null; });
         }
+        /* Pick the total from a line's numbers, ignoring year-like integers
+           (dates such as 2026) when another number exists on the same line. */
+        function pickTotal(ns) {
+          if (!ns.length) return null;
+          var nonYear = ns.filter(function (v) { return !(v >= 1900 && v <= 2100 && v === Math.floor(v)); });
+          var pool = nonYear.length ? nonYear : ns;
+          return Math.max.apply(null, pool);
+        }
         var total = null;
-        var totalWords = /الإجمالي|المجموع|الصافي|المستحق|الإجمالى|total|amount due|grand total|net total/i;
+        var totalWords = /الإجمالي|الإجمالى|المجموع|الصافي|المستحق|الحساب|إجمالي|total|amount due|grand total|net total|total amount/i;
         for (var i = 0; i < lines.length; i++) {
           if (totalWords.test(lines[i])) {
-            var ns = numsOf(lines[i]);
-            if (ns.length) { total = Math.max.apply(null, ns); break; }
-            if (i + 1 < lines.length) {
-              var ns2 = numsOf(lines[i + 1]);
-              if (ns2.length) { total = Math.max.apply(null, ns2); break; }
+            total = pickTotal(numsOf(lines[i]));
+            if (total == null && i + 1 < lines.length) total = pickTotal(numsOf(lines[i + 1]));
+            if (total != null) break;
+          }
+        }
+        /* Second chance: a line naming a currency with a number on it. */
+        if (total == null) {
+          for (var j = 0; j < lines.length; j++) {
+            if (/جنيه|ج\.م|egp|l\.e\.|ر\.س|د\.إ/i.test(lines[j])) {
+              total = pickTotal(numsOf(lines[j]));
+              if (total != null) break;
             }
           }
         }
-        if (total == null) {
-          var all = [];
-          lines.forEach(function (l) { numsOf(l).forEach(function (n) { all.push(n); }); });
-          if (all.length) total = Math.max.apply(null, all);
-        }
+        /* No confident total -> null. The app must NEVER guess a total from
+           the biggest number on the receipt (that was inventing numbers). */
+        var skipWords = /ضريبة|خصم|الباقي|المتبقي|المدفوع|نقدا|نقداً|كاش|فيزا|ماستر|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
         var items = [];
         lines.forEach(function (l) {
-          if (totalWords.test(l)) return;
+          if (totalWords.test(l) || skipWords.test(l)) return;
           var m = l.match(/^(.*?)\s+([\d.,]+)\s*$/);
           if (!m) return;
-          var name = m[1].replace(/[*#\-_=]+/g, '').trim();
+          var name = cleanItemName(m[1]);
           var price = parseFloat(m[2].replace(/,/g, ''));
-          if (name.length >= 2 && !isNaN(price) && price > 0 && price < 100000) items.push(name);
+          if (!name) return;
+          if (!isNaN(price) && price > 0 && price < 100000) items.push(name);
         });
         return { total: total, items: items.slice(0, 6) };
       }
@@ -3454,14 +3486,46 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }
         return false;
       }
+      /* Photo cleanup before OCR: grayscale + contrast boost. Receipt photos
+         are often shadowed or low-contrast, and this makes the reader see
+         Arabic digits and words far more reliably. Falls back to the
+         original image if anything goes wrong. */
+      function preprocessForOCR(dataUrl) {
+        return new Promise(function (resolve) {
+          var img = new Image();
+          img.onerror = function () { resolve(dataUrl); };
+          img.onload = function () {
+            try {
+              var cv = document.createElement('canvas');
+              cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+              var ctx = cv.getContext('2d');
+              ctx.drawImage(img, 0, 0);
+              var id = ctx.getImageData(0, 0, cv.width, cv.height);
+              var d = id.data, contrast = 1.35, intercept = 128 * (1 - contrast);
+              for (var i = 0; i < d.length; i += 4) {
+                var g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                var v = g * contrast + intercept;
+                d[i] = d[i + 1] = d[i + 2] = v < 0 ? 0 : v > 255 ? 255 : v;
+              }
+              ctx.putImageData(id, 0, 0);
+              resolve(cv.toDataURL('image/jpeg', 0.85));
+            } catch (e) { resolve(dataUrl); }
+          };
+          img.src = dataUrl;
+        });
+      }
       /* OCR a receipt image (data URL) -> { total, items, text }. Shared by
          the live form flow and the deferred offline flow below. */
       function recognizeReceiptDataUrl(dataUrl, quiet) {
         return loadTesseract().then(function () {
-          return Tesseract.recognize(dataUrl, 'ara+eng', {
+          return preprocessForOCR(dataUrl);
+        }).then(function (cleanUrl) {
+          return Tesseract.recognize(cleanUrl, 'ara+eng', {
             logger: function (m) {
               if (!quiet && m && m.status === 'recognizing text') ocrStatus('جارٍ قراءة الإيصال... ' + Math.round((m.progress || 0) * 100) + '٪');
-            }
+            },
+            tessedit_pageseg_mode: '6',
+            preserve_interword_spaces: '1'
           });
         }).then(function (res) {
           var text = res && res.data && res.data.text ? res.data.text : '';
