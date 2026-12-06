@@ -1208,6 +1208,37 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (uid) row.user_id = uid;
         return row;
       }
+      /* Claim local data for the signed-in account: every row on this
+         device that has no owner yet (written while logged out, or
+         synced before accounts existed) is stamped with this user's id
+         and queued to upload as theirs. This is what makes the binding
+         automatic — any email that signs in here gets its data linked
+         to it, on login, with no manual step. Runs on every login and
+         on every app start with a session. The server side already
+         guarantees no NEW unowned rows can appear (RLS WITH CHECK
+         rejects any insert whose user_id is not the sender's id). */
+      function claimLocalData() {
+        var uid = currentUserId();
+        if (!uid) return Promise.resolve();
+        var chain = Promise.resolve();
+        TABLES.forEach(function (table) {
+          chain = chain.then(function () {
+            return idbGetAll(table).catch(function () { return []; }).then(function (rows) {
+              var jobs = [];
+              (rows || []).forEach(function (r) {
+                if (!r.user_id) {
+                  r.user_id = uid;
+                  jobs.push(idbPut(table, r).then(function () {
+                    return queueOutbox({ op: 'upsert', table: table, id: r.id, row: r, ts: nowISO() });
+                  }));
+                }
+              });
+              return Promise.all(jobs);
+            });
+          });
+        });
+        return chain;
+      }
       function wipeLocalAndReload() {
         _dbPromise = null;
         /* Safety net: before deleting anything, dump a copy of the local
@@ -1362,8 +1393,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (owner && uid && owner !== uid) { wipeLocalAndReload(); return; }
         if (uid) setOwner(uid);
         toast('أهلاً بيك — بياناتك هتتزامن دلوقتي.');
-        loadAll();
-        processPendingOCR();
+        claimLocalData().catch(function () {}).then(function () { loadAll(); processPendingOCR(); });
       }
       function gateAuth() {
         var hashResult = handleAuthHash();
@@ -1375,7 +1405,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           if (owner && owner !== s.user.id) { wipeLocalAndReload(); return Promise.resolve(false); }
           if (!owner) setOwner(s.user.id);
           hideAuthBanner();
-          return Promise.resolve(true);
+          return claimLocalData().catch(function () {}).then(function () { return true; });
         }
         return readLocalIntoState().then(function () {
           if (localIsEmpty()) {
