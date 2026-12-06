@@ -252,6 +252,24 @@
       .tx .t2 { color: var(--muted); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .tx .amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+      /* ---------- Statement ---------- */
+      .stmt-open { display: flex; justify-content: space-between; align-items: center; gap: .5rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: .6rem .8rem; font-weight: 700; margin-bottom: .5rem; }
+      .stmt-open .num { font-variant-numeric: tabular-nums; }
+      .stmt-head, .stmt-row { display: grid; grid-template-columns: 5.2rem 1fr auto auto; gap: .4rem .7rem; align-items: center; padding: .5rem .2rem; }
+      .stmt-head { color: var(--muted); font-size: .83rem; font-weight: 700; border-bottom: 2px solid var(--line); }
+      .stmt-row { border-bottom: 1px solid var(--line); }
+      .stmt-row:last-child { border-bottom: 0; }
+      .stmt-row .d { color: var(--muted); font-size: .88rem; white-space: nowrap; }
+      .stmt-row .desc { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+      .stmt-row .dt { display: grid; min-width: 0; }
+      .stmt-row .cname { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .stmt-row .note { color: var(--muted); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .stmt-row .amt, .stmt-row .num { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+      .stmt-foot { margin-top: .6rem; border-top: 2px solid var(--line); padding-top: .5rem; display: grid; gap: .35rem; }
+      .stmt-foot .fr { display: flex; justify-content: space-between; gap: .5rem; font-weight: 600; }
+      .stmt-foot .fr.total { font-weight: 700; font-size: 1.05rem; }
+      .stmt-foot .fr span:last-child { font-variant-numeric: tabular-nums; }
+
       /* ---------- Forms ---------- */
       .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
       .form-grid .wide { grid-column: span 2; }
@@ -447,6 +465,13 @@
         .tx .row-actions { width: 100%; justify-content: flex-start; }
         .tx .cat-ic { width: 38px !important; height: 38px !important; }
         .tx .cat-ic svg { width: 21px; height: 21px; }
+        .stmt-head { display: none; }
+        .stmt-row { grid-template-columns: 4.5rem 1fr auto; }
+        .stmt-row .num { grid-column: 1 / -1; font-size: .85rem; color: var(--muted); }
+        .stmt-row .num::before {
+          content: attr(data-l); display: inline;
+          font-size: .8rem; color: var(--muted); font-weight: 600;
+        }
       }
     </style>
   </head>
@@ -679,6 +704,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               </div>
             </div>
             <div class="tx-list" id="txList"></div>
+          </div>
+          <div class="card">
+            <h2>كشف الحساب</h2>
+            <p class="sub" id="stmtSub"></p>
+            <div id="stmtWrap"></div>
           </div>
           <div class="card">
             <h2>المعاملات المتكررة</h2>
@@ -939,6 +969,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (!ds) return '';
         var d = new Date(String(ds).slice(0, 10) + 'T00:00:00');
         return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+      }
+      function fmtDateShort(ds) {
+        if (!ds) return '';
+        var d = new Date(String(ds).slice(0, 10) + 'T00:00:00');
+        return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'short' }).format(d);
       }
       function fmtDateTime(ts) {
         if (!ts) return '';
@@ -1373,6 +1408,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         renderBars();
         renderBudgets();
         renderTxList();
+        renderStatement();
         renderNotes();
         renderRecurring();
         renderNoteLinkInfo();
@@ -1842,6 +1878,51 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           ? recent.map(txItemHTML).join('')
           : '<div class="empty">لسه مفيش معاملات — أضف أول معاملة من فوق</div>';
         bindTxActions($('overviewTx'));
+      }
+
+      function renderStatement() {
+        var wrap = $('stmtWrap');
+        if (!wrap) return;
+        var ym = state.month;
+        var firstDay = ym + '-01';
+        var opening = state.tx.reduce(function (s, t) {
+          if (String(t.trans_date || '') < firstDay) {
+            return s + (t.type === 'income' ? num(t.amount) : -num(t.amount));
+          }
+          return s;
+        }, 0);
+        var list = monthTx(ym).slice().sort(function (a, b) {
+          var d = String(a.trans_date || '').localeCompare(String(b.trans_date || ''));
+          if (d) return d;
+          return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+        });
+        var inc = sumType(list, 'income');
+        var exp = sumType(list, 'expense');
+        var bal = opening;
+        $('stmtSub').textContent = 'كشف حساب ' + monthLabel(ym) + ' — ' + nf.format(list.length) + ' حركة';
+        var html = '<div class="stmt-open"><span>الرصيد الافتتاحي</span>' +
+          '<span class="num ' + (opening < 0 ? 'neg' : '') + '">' + esc(money(opening)) + '</span></div>';
+        if (!list.length) {
+          html += '<div class="empty">مفيش معاملات في ' + esc(monthLabel(ym)) + '</div>';
+        } else {
+          html += '<div class="stmt-head"><span>التاريخ</span><span>البيان</span><span>المبلغ</span><span>الرصيد بعد الحركة</span></div>';
+          list.forEach(function (t) {
+            var isExp = t.type === 'expense';
+            bal += isExp ? -num(t.amount) : num(t.amount);
+            html += '<div class="stmt-row">' +
+              '<span class="d">' + esc(fmtDateShort(t.trans_date)) + '</span>' +
+              '<span class="desc">' + catBadge(t.category, 28, 16) +
+              '<span class="dt"><span class="cname">' + esc(t.category) + '</span>' +
+              '<span class="note">' + esc(t.note || '—') + '</span></span></span>' +
+              '<span class="amt ' + (isExp ? 'neg' : 'pos') + '">' + (isExp ? '−' : '+') + ' ' + esc(money(num(t.amount))) + '</span>' +
+              '<span class="num" data-l="الرصيد بعد الحركة: ">' + esc(money(bal)) + '</span></div>';
+          });
+        }
+        html += '<div class="stmt-foot">' +
+          '<div class="fr"><span>دخل الشهر</span><span class="pos">' + esc(money(inc)) + '</span></div>' +
+          '<div class="fr"><span>مصاريف الشهر</span><span class="neg">' + esc(money(exp)) + '</span></div>' +
+          '<div class="fr total"><span>الرصيد الختامي</span><span class="' + (bal < 0 ? 'neg' : '') + '">' + esc(money(bal)) + '</span></div></div>';
+        wrap.innerHTML = html;
       }
 
       function renderNotes() {
