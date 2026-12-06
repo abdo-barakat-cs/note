@@ -357,6 +357,49 @@
       .calc-grid button.fn { color: var(--blue); }
       .calc-grid button.wide { grid-column: span 2; }
 
+      /* ---------- New features (v2) ---------- */
+      .tag-row { display: flex; flex-wrap: wrap; gap: .4rem; }
+      .tag-chip {
+        font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer;
+        background: var(--chip); color: var(--ink); border: 1px solid var(--line);
+        border-radius: 999px; padding: .3rem .7rem; min-height: 2.2rem;
+      }
+      .tag-chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+      .gr-sec { font-size: .95rem; margin: .9rem 0 .3rem; color: var(--muted); }
+      .gr-row {
+        display: flex; align-items: center; gap: .6rem; width: 100%;
+        font: inherit; color: var(--ink); text-align: right; cursor: pointer;
+        background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: .55rem .2rem;
+      }
+      .gr-row:hover { background: var(--surface-2); }
+      .gr-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+      .gr-amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .age-big { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+      .age-sub { color: var(--muted); font-size: .88rem; margin-top: .2rem; }
+      .rep-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+      .rep-row:last-child { border-bottom: 0; }
+      .rep-val { margin-inline-start: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .rep-delta { font-size: .85rem; font-weight: 700; white-space: nowrap; min-width: 4.5rem; text-align: left; }
+      .tgtcell {
+        grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+        background: var(--surface-2); border-radius: 10px; padding: .5rem .6rem; font-size: .88rem;
+      }
+      .tgtcell .tgt-lbl { font-weight: 700; }
+      .tgtcell input.tgt-amt { width: 7rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .5rem; }
+      .tgtcell select.tgt-kind { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .4rem; }
+      .tgtcell .bar { height: .45rem; }
+      .tpl-btns { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+      .note-link-info {
+        display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+        background: var(--chip); border-radius: 10px; padding: .55rem .8rem; margin-top: .8rem; font-size: .9rem; font-weight: 600;
+      }
+      .link-chip {
+        font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer;
+        background: var(--chip); color: var(--blue-dark); border: 1px solid var(--line);
+        border-radius: 999px; padding: .3rem .7rem;
+      }
+      .backup-row { display: flex; gap: .5rem; flex-wrap: wrap; }
+
       /* ---------- Responsive ---------- */
       @media (max-width: 860px) {
         .hero { grid-template-columns: 1fr 1fr; }
@@ -452,6 +495,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       <!-- ============ OVERVIEW ============ -->
       <section class="view active" id="view-overview">
         <div class="stack">
+          <div class="card">
+            <div class="field">
+              <label for="globalSearch">بحث شامل</label>
+              <input type="search" id="globalSearch" placeholder="ابحث في المعاملات والملاحظات أو دوس على وسم…" />
+            </div>
+            <div class="tag-row" id="tagChips" style="margin-top:.6rem"></div>
+            <div id="globalResults"></div>
+          </div>
           <div class="grid2">
             <div class="card">
               <h2>المصاريف حسب التصنيف</h2>
@@ -476,6 +527,18 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           </div>
           <div class="grid2">
             <div class="card">
+              <h2>عمر الفلوس</h2>
+              <p class="sub">متوسط عمر الفلوس اللي صرفتها — من يوم ما دخلت لحد ما اتصرفت</p>
+              <div id="ageBody"></div>
+            </div>
+            <div class="card">
+              <h2>تقرير الشهر</h2>
+              <p class="sub" id="reportSub"></p>
+              <div id="reportBody"></div>
+            </div>
+          </div>
+          <div class="grid2">
+            <div class="card">
               <h2>ميزانية الشهر</h2>
               <p class="sub">المتبقي من كل تصنيف بعد المصاريف</p>
               <div id="overviewBudgets"></div>
@@ -484,6 +547,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <h2>أحدث المعاملات</h2>
               <p class="sub">آخر حركات سجلتها</p>
               <div id="overviewTx"></div>
+            </div>
+          </div>
+          <div class="card">
+            <h2>نسخة احتياطية</h2>
+            <p class="sub">صدّر كل بياناتك في ملف واحد أو استرجعها من نسخة قديمة</p>
+            <div class="backup-row">
+              <button class="btn primary" type="button" id="exportBtn">تصدير نسخة احتياطية</button>
+              <button class="btn" type="button" id="importBtn">استيراد نسخة</button>
+              <input type="file" id="importFile" accept="application/json,.json" hidden />
             </div>
           </div>
         </div>
@@ -520,6 +592,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           </div>
           <div class="card">
             <h2>ميزانيات <span id="budgetListMonth"></span></h2>
+            <p class="sub">حدد هدف لكل تصنيف من الصف بتاعه — حد صرف أو هدف توفير</p>
+            <div class="form-actions" style="margin:0 0 .6rem">
+              <button class="btn" type="button" id="rolloverBtn">رحّل المتبقي من الشهر اللي فات</button>
+            </div>
+            <div id="targetMissing" class="empty" style="display:none">جدول الأهداف مش متفعل لسه — شغّل ملف supabase-v2-features.sql في Supabase عشان الأهداف تشتغل</div>
             <div class="bhead"><span>التصنيف</span><span>المخصص</span><span>المصروف</span><span>المتبقي</span><span></span></div>
             <div id="budgetList"></div>
           </div>
@@ -585,6 +662,43 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             </div>
             <div class="tx-list" id="txList"></div>
           </div>
+          <div class="card">
+            <h2>المعاملات المتكررة</h2>
+            <p class="sub">معاملة بتتكرر لوحدها كل شهر في اليوم اللي تحدده — زي الإيجار والاشتراكات</p>
+            <form id="recForm">
+              <div class="form-grid">
+                <div class="field">
+                  <label>النوع</label>
+                  <div class="seg" role="group" aria-label="نوع المعاملة المتكررة">
+                    <button type="button" id="recSegExpense" class="exp" aria-pressed="true">مصروف</button>
+                    <button type="button" id="recSegIncome" class="inc" aria-pressed="false">دخل</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="recAmount">المبلغ (ج.م)</label>
+                  <input type="number" id="recAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
+                </div>
+                <div class="field">
+                  <label for="recCategory">التصنيف</label>
+                  <select id="recCategory" required></select>
+                </div>
+                <div class="field">
+                  <label for="recDay">يوم الشهر (1–31)</label>
+                  <input type="number" id="recDay" min="1" max="31" step="1" inputmode="numeric" placeholder="1" required />
+                </div>
+                <div class="field wide">
+                  <label for="recNote">وصف المعاملة</label>
+                  <input type="text" id="recNote" placeholder="مثال: إيجار الشقة" maxlength="200" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button class="btn primary" type="submit" id="recSubmit">حفظ القاعدة</button>
+                <button class="btn ghost" type="button" id="recCancel" style="display:none">إلغاء التعديل</button>
+              </div>
+            </form>
+            <div id="recMissing" class="empty" style="display:none">جدول المعاملات المتكررة مش متفعل لسه — شغّل ملف supabase-v2-features.sql في Supabase عشان القواعد تشتغل</div>
+            <div class="tx-list" id="recList" style="margin-top:.6rem"></div>
+          </div>
         </div>
       </section>
 
@@ -593,6 +707,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         <div class="stack">
           <div class="card">
             <h2 id="noteFormTitle">ملاحظة جديدة</h2>
+            <div class="tpl-btns" style="margin-bottom:.8rem">
+              <span style="font-weight:700;font-size:.9rem;color:var(--muted)">قوالب جاهزة:</span>
+              <button type="button" class="btn small" data-template="daily">📅 يومية</button>
+              <button type="button" class="btn small" data-template="tasks">☑️ قائمة مهام</button>
+              <button type="button" class="btn small" data-template="weekly">🗓️ مراجعة أسبوعية</button>
+            </div>
             <form id="noteForm">
               <div class="form-grid">
                 <div class="field wide">
@@ -613,6 +733,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 <button class="btn ghost" type="button" id="noteCancel" style="display:none">إلغاء التعديل</button>
               </div>
             </form>
+            <div class="note-link-info" id="noteLinkInfo" style="display:none"></div>
           </div>
           <div class="notes-grid" id="notesGrid"></div>
         </div>
@@ -754,7 +875,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function pad(n) { return (n < 10 ? '0' : '') + n; }
       var now = new Date();
       var state = {
-        tx: [], budgets: [], notes: [],
+        tx: [], budgets: [], notes: [], recurring: [], targets: [],
         month: now.getFullYear() + '-' + pad(now.getMonth() + 1),
         view: 'overview',
         txType: 'expense',
@@ -762,7 +883,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         selCat: null,
         period: 'month',
         pendingDelete: null,
-        loaded: false
+        loaded: false,
+        globalQ: '',
+        linkTxId: null,
+        recType: 'expense',
+        editRecId: null,
+        tablesMissing: {}
       };
       var nf = new Intl.NumberFormat('ar-EG-u-nu-latn');
       function $(id) { return document.getElementById(id); }
@@ -857,6 +983,33 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         toastTimer = setTimeout(function () { el.className = 'toast'; }, 3200);
       }
 
+      /* ============ Central data access (all Supabase reads/writes go through here) ============ */
+      function dbInsert(table, body) { return api(table, { method: 'POST', body: body, prefer: 'return=representation' }); }
+      function dbUpdate(table, id, body) { return api(table + '?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: body, prefer: 'return=representation' }); }
+      function dbDelete(table, id) { return api(table + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE' }); }
+      function dbUpsert(table, rows) { return api(table + '?on_conflict=id', { method: 'POST', body: rows, prefer: 'resolution=merge-duplicates,return=representation' }); }
+      function loadTable(path) {
+        return api(path).catch(function () {
+          state.tablesMissing[path.split('?')[0]] = true;
+          return [];
+        });
+      }
+      /* Bulk upsert that falls back to one row at a time so a single bad row
+         does not sink the whole import; returns how many rows were saved. */
+      function upsertRows(table, rows) {
+        return dbUpsert(table, rows).then(function (res) { return res ? res.length : rows.length; })
+          .catch(function () {
+            var done = 0;
+            var chain = Promise.resolve();
+            rows.forEach(function (r) {
+              chain = chain.then(function () {
+                return dbUpsert(table, [r]).then(function () { done++; }).catch(function () {});
+              });
+            });
+            return chain.then(function () { return done; });
+          });
+      }
+
       /* ================= Load from Supabase ================= */
       function setConn(mode, text) {
         var pill = $('connPill');
@@ -865,20 +1018,28 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var t = $('connText');
         if (t) t.textContent = text;
       }
-      function loadAll() {
+      function loadAll(skipRec) {
         setConn('', 'جاري الاتصال بقاعدة البيانات…');
         $('connError').className = 'conn-error';
         return Promise.all([
           api('transactions?select=*&order=trans_date.desc,created_at.desc'),
           api('budgets?select=*'),
-          api('notes?select=*&order=updated_at.desc')
+          api('notes?select=*&order=updated_at.desc'),
+          loadTable('recurring?select=*&order=day_of_month.asc'),
+          loadTable('targets?select=*')
         ]).then(function (res) {
           state.tx = res[0] || [];
           state.budgets = res[1] || [];
           state.notes = res[2] || [];
+          state.recurring = res[3] || [];
+          state.targets = res[4] || [];
           state.loaded = true;
           setConn('ok', 'متصل — كل حاجة بتتحفظ في قاعدة البيانات');
-          renderAll();
+          if (skipRec) { renderAll(); return; }
+          return runRecurring().then(function (fired) {
+            if (fired) return loadAll(true);
+            renderAll();
+          });
         }).catch(function (err) {
           state.loaded = false;
           setConn('bad', 'تعذر الاتصال بقاعدة البيانات');
@@ -890,6 +1051,30 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
       }
 
+      /* Auto-run due recurring rules (once per month, on the rule's day or later). */
+      function runRecurring() {
+        if (state.tablesMissing.recurring) return Promise.resolve(false);
+        var d = new Date();
+        var ym = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+        var today = d.getDate();
+        var due = state.recurring.filter(function (r) {
+          return r.active !== false && num(r.day_of_month) <= today && r.last_run !== ym;
+        });
+        if (!due.length) return Promise.resolve(false);
+        var jobs = due.map(function (r) {
+          return dbInsert('transactions', {
+            type: r.type, amount: num(r.amount), category: r.category,
+            note: r.note || '', trans_date: todayStr()
+          }).then(function () {
+            return dbUpdate('recurring', r.id, { last_run: ym });
+          });
+        });
+        return Promise.all(jobs).then(function () {
+          toast('اتنفذت ' + due.length + ' معاملة متكررة للشهر ده');
+          return true;
+        }).catch(function () { return false; });
+      }
+
       /* ================= Rendering ================= */
       function renderAll() {
         $('rtaMonth').textContent = monthLabel(state.month);
@@ -898,10 +1083,16 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         renderSummary();
         renderDonut();
         renderTopLists();
+        renderAge();
+        renderReport();
+        renderTags();
+        renderGlobalResults();
         renderBars();
         renderBudgets();
         renderTxList();
         renderNotes();
+        renderRecurring();
+        renderNoteLinkInfo();
       }
 
       function renderSummary() {
@@ -1032,6 +1223,159 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
       }
 
+      /* ---------- Age of money (FIFO: oldest income funds the next expense) ---------- */
+      function ageOfMoney() {
+        var incs = state.tx.filter(function (t) { return t.type === 'income'; })
+          .sort(function (a, b) { return String(a.trans_date).localeCompare(String(b.trans_date)); })
+          .map(function (t) { return { date: new Date(String(t.trans_date).slice(0, 10) + 'T00:00:00'), left: num(t.amount) }; });
+        var exps = state.tx.filter(function (t) { return t.type === 'expense'; })
+          .sort(function (a, b) { return String(a.trans_date).localeCompare(String(b.trans_date)); });
+        if (!exps.length || !incs.length) return null;
+        var totalAge = 0, covered = 0;
+        exps.forEach(function (e) {
+          var left = num(e.amount);
+          var ed = new Date(String(e.trans_date).slice(0, 10) + 'T00:00:00');
+          while (left > 0 && incs.length) {
+            var inc = incs[0];
+            var take = Math.min(left, inc.left);
+            totalAge += Math.max(0, (ed - inc.date) / 86400000) * take;
+            covered += take;
+            left -= take;
+            inc.left -= take;
+            if (inc.left <= 0) incs.shift();
+          }
+        });
+        if (!covered) return null;
+        return { avg: totalAge / covered };
+      }
+      function renderAge() {
+        var el = $('ageBody');
+        if (!el) return;
+        var a = ageOfMoney();
+        if (!a) {
+          el.innerHTML = '<div class="age-big">—</div><div class="age-sub">سجّل دخل ومصاريف الأول عشان نحسب عمر فلوسك</div>';
+          return;
+        }
+        var days = Math.round(a.avg * 10) / 10;
+        el.innerHTML = '<div class="age-big">' + esc(nf.format(days)) + ' يوم</div>' +
+          '<div class="age-sub">متوسط عمر الفلوس اللي صرفتها — كل ما الرقم يكبر، فلوسك بتقعد معاك أكتر قبل ما تصرفها</div>';
+      }
+
+      /* ---------- Monthly report: this month vs last month ---------- */
+      function deltaChip(cur, prev, goodWhenUp) {
+        if (prev === 0 || prev == null) return '<span class="rep-delta">جديد</span>';
+        var p = (cur - prev) / Math.abs(prev) * 100;
+        if (Math.abs(p) < 0.5) return '<span class="rep-delta">— بدون تغيير</span>';
+        var up = p > 0;
+        var good = up === goodWhenUp;
+        return '<span class="rep-delta" style="color:' + (good ? 'var(--green)' : 'var(--red)') + '">' + (up ? '▲' : '▼') + ' ' + esc(nf.format(Math.round(Math.abs(p) * 10) / 10)) + '٪</span>';
+      }
+      function renderReport() {
+        var body = $('reportBody');
+        if (!body) return;
+        var cur = monthTx(state.month), prevM = monthTx(shiftMonth(state.month, -1));
+        var cInc = sumType(cur, 'income'), pInc = sumType(prevM, 'income');
+        var cExp = sumType(cur, 'expense'), pExp = sumType(prevM, 'expense');
+        var cSav = cInc - cExp, pSav = pInc - pExp;
+        var cRate = cInc > 0 ? cSav / cInc * 100 : null;
+        var pRate = pInc > 0 ? pSav / pInc * 100 : null;
+        var spent = spentByCat(state.month);
+        var top = Object.keys(spent).sort(function (a, b) { return spent[b] - spent[a]; })[0];
+        $('reportSub').textContent = monthLabel(state.month) + ' مقارنة بـ ' + monthLabel(shiftMonth(state.month, -1));
+        function row(label, val, delta) {
+          return '<div class="rep-row"><span>' + label + '</span><span class="rep-val">' + val + '</span>' + delta + '</div>';
+        }
+        body.innerHTML =
+          row('الدخل', money(cInc), deltaChip(cInc, pInc, true)) +
+          row('المصاريف', money(cExp), deltaChip(cExp, pExp, false)) +
+          row('التوفير', money(cSav), deltaChip(cSav, pSav, true)) +
+          row('نسبة التوفير', cRate == null ? '—' : nf.format(Math.round(cRate * 10) / 10) + '٪', pRate == null ? '<span class="rep-delta">—</span>' : deltaChip(cRate, pRate, true)) +
+          row('أكتر تصنيف صرف', top ? esc(top) + ' — ' + esc(money(spent[top])) : '—', '<span class="rep-delta"></span>');
+      }
+
+      /* ---------- Tags + global search ---------- */
+      function collectTags() {
+        var map = {};
+        function scan(text) {
+          (String(text || '').match(/#[\u0600-\u06FF\w]+/g) || []).forEach(function (t) {
+            map[t] = (map[t] || 0) + 1;
+          });
+        }
+        state.tx.forEach(function (t) { scan(t.note); });
+        state.notes.forEach(function (n) { scan(n.title); scan(n.content); });
+        return Object.keys(map).sort().map(function (t) { return { tag: t, count: map[t] }; });
+      }
+      function renderTags() {
+        var wrap = $('tagChips');
+        if (!wrap) return;
+        var tags = collectTags();
+        if (!tags.length) { wrap.innerHTML = ''; return; }
+        wrap.innerHTML = tags.map(function (x) {
+          return '<button type="button" class="tag-chip' + (state.globalQ === x.tag ? ' active' : '') + '" data-tag="' + esc(x.tag) + '">' + esc(x.tag) + ' (' + nf.format(x.count) + ')</button>';
+        }).join('');
+        wrap.querySelectorAll('[data-tag]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var t = el.getAttribute('data-tag');
+            state.globalQ = (state.globalQ === t) ? '' : t;
+            $('globalSearch').value = state.globalQ;
+            renderTags();
+            renderGlobalResults();
+          });
+        });
+      }
+      function renderGlobalResults() {
+        var box = $('globalResults');
+        if (!box) return;
+        var q = state.globalQ.trim();
+        if (!q) { box.innerHTML = ''; return; }
+        var qLow = q.toLowerCase();
+        function matchTx(t) {
+          return (t.note || '').toLowerCase().indexOf(qLow) !== -1 || (t.category || '').toLowerCase().indexOf(qLow) !== -1;
+        }
+        function matchNote(n) {
+          return (n.title || '').toLowerCase().indexOf(qLow) !== -1 || (n.content || '').toLowerCase().indexOf(qLow) !== -1;
+        }
+        var txs = state.tx.filter(matchTx).slice(0, 5);
+        var notes = state.notes.filter(matchNote).slice(0, 5);
+        if (!txs.length && !notes.length) {
+          box.innerHTML = '<div class="empty">مفيش نتائج مطابقة لـ «' + esc(q) + '»</div>';
+          return;
+        }
+        var html = '';
+        if (txs.length) {
+          html += '<h3 class="gr-sec">معاملات (' + nf.format(txs.length) + ')</h3>' + txs.map(function (t) {
+            return '<button type="button" class="gr-row" data-gtx="' + esc(t.id) + '">' + catBadge(t.category, 30, 17) +
+              '<span class="gr-main">' + esc(t.note || t.category) + ' • ' + esc(fmtDate(t.trans_date)) + '</span>' +
+              '<span class="gr-amt">' + esc(money(num(t.amount))) + '</span></button>';
+          }).join('');
+        }
+        if (notes.length) {
+          html += '<h3 class="gr-sec">ملاحظات (' + nf.format(notes.length) + ')</h3>' + notes.map(function (n) {
+            return '<button type="button" class="gr-row" data-gnote="' + esc(n.id) + '"><span class="gr-main">📝 ' + esc(n.title || 'بدون عنوان') + '</span><span class="gr-amt"></span></button>';
+          }).join('');
+        }
+        box.innerHTML = html;
+        box.querySelectorAll('[data-gtx]').forEach(function (el) {
+          el.addEventListener('click', function () { jumpToTx(el.getAttribute('data-gtx')); });
+        });
+        box.querySelectorAll('[data-gnote]').forEach(function (el) {
+          el.addEventListener('click', function () { startEditNote(el.getAttribute('data-gnote')); });
+        });
+      }
+      function jumpToTx(id) {
+        var t = state.tx.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!t) return;
+        state.month = txMonth(t);
+        syncMonthPicker();
+        switchView('tx');
+        $('txSearch').value = '';
+        $('txTypeFilter').value = 'all';
+        $('txCatFilter').value = 'all';
+        renderTxList();
+        var btn = $('txList').querySelector('[data-tedit="' + id + '"]');
+        if (btn && btn.closest('.tx')) btn.closest('.tx').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
       function renderBars() {
         var wrap = $('barsWrap');
         var months = [];
@@ -1076,6 +1420,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           '<line x1="0" y1="' + base + '" x2="' + W + '" y2="' + base + '" stroke="var(--muted)" stroke-width="1.5"/></svg>';
       }
 
+      function targetFor(cat) {
+        for (var i = 0; i < state.targets.length; i++) if (state.targets[i].category === cat) return state.targets[i];
+        return null;
+      }
       function budgetRowHTML(cat, withActions) {
         var spent = spentByCat(state.month)[cat.name] || 0;
         var b = budgetFor(cat.name, state.month);
@@ -1090,6 +1438,30 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             (b ? '<button type="button" class="icon-btn del" data-bdel="' + esc(b.id) + '" data-bname="' + esc(cat.name) + '">حذف</button>' : '') +
             '</span>';
         }
+        var tgtCell = '';
+        if (withActions) {
+          var tgt = targetFor(cat.name);
+          var tgtProg = '';
+          if (tgt) {
+            if (tgt.kind === 'save') {
+              var saved = Math.max(0, assigned - spent);
+              var sp = num(tgt.amount) > 0 ? Math.min(saved / num(tgt.amount) * 100, 100) : 0;
+              tgtProg = '<span>وفّرت ' + esc(money(saved)) + ' من هدف ' + esc(money(num(tgt.amount))) + ' (' + esc(nf.format(Math.round(sp))) + '٪)</span><span class="bar" style="flex:1;min-width:90px"><i class="' + (saved >= num(tgt.amount) ? 'done' : '') + '" style="width:' + sp + '%"></i></span>';
+            } else {
+              var lp = num(tgt.amount) > 0 ? Math.min(spent / num(tgt.amount) * 100, 100) : 0;
+              var over = spent > num(tgt.amount);
+              tgtProg = '<span style="color:' + (over ? 'var(--red)' : 'var(--green)') + '">صرفت ' + esc(money(spent)) + ' من حد ' + esc(money(num(tgt.amount))) + ' (' + esc(nf.format(Math.round(lp))) + '٪)' + (over ? ' — عديت الحد!' : '') + '</span><span class="bar" style="flex:1;min-width:90px"><i class="' + (over ? 'over' : '') + '" style="width:' + lp + '%"></i></span>';
+            }
+          }
+          tgtCell = '<span class="tgtcell"><span class="tgt-lbl">🎯 الهدف:</span>' +
+            '<input type="number" class="tgt-amt" data-tgt-cat="' + esc(cat.name) + '" min="0" step="0.01" inputmode="decimal" placeholder="المبلغ" value="' + (tgt ? num(tgt.amount) : '') + '" />' +
+            '<select class="tgt-kind" data-tgt-cat="' + esc(cat.name) + '">' +
+            '<option value="limit"' + (!tgt || tgt.kind === 'limit' ? ' selected' : '') + '>حد صرف</option>' +
+            '<option value="save"' + (tgt && tgt.kind === 'save' ? ' selected' : '') + '>هدف توفير</option></select>' +
+            '<button type="button" class="btn small" data-tgt-save="' + esc(cat.name) + '">حفظ الهدف</button>' +
+            (tgt ? '<button type="button" class="btn small ghost" data-tgt-del="' + esc(tgt.id) + '">حذف</button>' : '') +
+            tgtProg + '</span>';
+        }
         return '<div class="brow">' +
           '<span class="cat">' + catBadge(cat.name, 30, 17) + esc(cat.name) + '</span>' +
           '<span class="num" data-l="المخصص">' + esc(money(assigned)) + '</span>' +
@@ -1097,10 +1469,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           '<span class="num avail" data-l="المتبقي" style="color:' + (avail < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(avail)) + '</span>' +
           '<span class="acts">' + acts + '</span>' +
           '<span class="barcell"><span class="bar"><i class="' + barCls + '" style="width:' + Math.min(pct, 100) + '%"></i></span></span>' +
+          tgtCell +
           '</div>';
       }
 
       function renderBudgets() {
+        $('targetMissing').style.display = state.tablesMissing.targets ? '' : 'none';
         $('budgetList').innerHTML = EXPENSE_CATS.map(function (c) { return budgetRowHTML(c, true); }).join('');
         $('budgetList').querySelectorAll('[data-bedit]').forEach(function (el) {
           el.addEventListener('click', function () { startEditBudget(el.getAttribute('data-bedit')); });
@@ -1109,6 +1483,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           el.addEventListener('click', function () {
             askDelete('budget', el.getAttribute('data-bdel'), 'ميزانية تصنيف «' + el.getAttribute('data-bname') + '» لشهر ' + monthLabel(state.month));
           });
+        });
+        $('budgetList').querySelectorAll('[data-tgt-save]').forEach(function (el) {
+          el.addEventListener('click', function () { saveTarget(el.getAttribute('data-tgt-save')); });
+        });
+        $('budgetList').querySelectorAll('[data-tgt-del]').forEach(function (el) {
+          el.addEventListener('click', function () { deleteTarget(el.getAttribute('data-tgt-del')); });
         });
         var visible = EXPENSE_CATS.filter(function (c) {
           return budgetFor(c.name, state.month) || (spentByCat(state.month)[c.name] || 0) > 0;
@@ -1126,11 +1506,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           '<div class="t2">' + esc(t.category) + ' • ' + esc(fmtDate(t.trans_date)) + '</div></div>' +
           '<span class="amt" style="color:' + (isExp ? 'var(--red)' : 'var(--green)') + '">' + (isExp ? '−' : '+') + ' ' + esc(money(num(t.amount))) + '</span>' +
           '<span class="row-actions">' +
+          '<button type="button" class="icon-btn" data-tnote="' + esc(t.id) + '" title="اربط ملاحظة">📝</button>' +
           '<button type="button" class="icon-btn" data-tedit="' + esc(t.id) + '">تعديل</button>' +
           '<button type="button" class="icon-btn del" data-tdel="' + esc(t.id) + '">حذف</button>' +
           '</span></div>';
       }
       function bindTxActions(container) {
+        container.querySelectorAll('[data-tnote]').forEach(function (el) {
+          el.addEventListener('click', function () { linkNoteToTx(el.getAttribute('data-tnote')); });
+        });
         container.querySelectorAll('[data-tedit]').forEach(function (el) {
           el.addEventListener('click', function () { startEditTx(el.getAttribute('data-tedit')); });
         });
@@ -1184,14 +1568,25 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return (n.title || '').indexOf(q) !== -1 || (n.content || '').indexOf(q) !== -1;
         });
         $('notesGrid').innerHTML = list.length ? list.map(function (n) {
+          var linkChip = '';
+          if (n.linked_tx_id) {
+            var lt = state.tx.filter(function (x) { return String(x.id) === String(n.linked_tx_id); })[0];
+            if (lt) {
+              linkChip = '<button type="button" class="link-chip" data-jump-tx="' + esc(lt.id) + '">🔗 ' + esc(lt.category) + ' — ' + esc(money(num(lt.amount))) + '</button>';
+            }
+          }
           return '<div class="card note-card"><h3>' + esc(n.title || 'بدون عنوان') + '</h3>' +
             '<div class="body">' + esc(n.content || '') + '</div>' +
+            (linkChip ? '<div>' + linkChip + '</div>' : '') +
             '<div class="meta"><span>آخر تعديل: ' + esc(fmtDateTime(n.updated_at || n.created_at)) + '</span>' +
             '<span class="row-actions">' +
             '<button type="button" class="icon-btn" data-nedit="' + esc(n.id) + '">تعديل</button>' +
             '<button type="button" class="icon-btn del" data-ndel="' + esc(n.id) + '">حذف</button>' +
             '</span></div></div>';
         }).join('') : '<div class="card empty">مفيش ملاحظات' + (q ? ' مطابقة للبحث' : ' لسه — اكتب أول ملاحظة من فوق') + '</div>';
+        $('notesGrid').querySelectorAll('[data-jump-tx]').forEach(function (el) {
+          el.addEventListener('click', function () { jumpToTx(el.getAttribute('data-jump-tx')); });
+        });
         $('notesGrid').querySelectorAll('[data-nedit]').forEach(function (el) {
           el.addEventListener('click', function () { startEditNote(el.getAttribute('data-nedit')); });
         });
@@ -1271,25 +1666,96 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('budgetFormTitle').textContent = 'تخصيص ميزانية';
         $('budgetCancel').style.display = 'none';
       }
+      /* ---------- Link a note to a transaction ---------- */
+      function linkNoteToTx(id) {
+        var t = state.tx.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!t) return;
+        state.linkTxId = t.id;
+        state.editNoteId = null;
+        $('noteTitle').value = 'ملاحظة عن: ' + (t.note || t.category);
+        $('noteContent').value = '';
+        $('noteFormTitle').textContent = 'ملاحظة جديدة';
+        $('noteSubmit').textContent = 'حفظ الملاحظة';
+        $('noteCancel').style.display = '';
+        renderNoteLinkInfo();
+        switchView('notes');
+        $('noteContent').focus();
+      }
+      function renderNoteLinkInfo() {
+        var box = $('noteLinkInfo');
+        if (!box) return;
+        var t = state.linkTxId ? state.tx.filter(function (x) { return String(x.id) === String(state.linkTxId); })[0] : null;
+        if (!t) { box.style.display = 'none'; box.innerHTML = ''; return; }
+        box.style.display = '';
+        box.innerHTML = '<span>🔗 مرتبطة بمعاملة: ' + esc(t.category) + ' — ' + esc(money(num(t.amount))) + ' (' + esc(fmtDate(t.trans_date)) + ')</span>' +
+          '<button type="button" class="btn small ghost" id="noteUnlink">إلغاء الربط</button>';
+        $('noteUnlink').addEventListener('click', function () {
+          state.linkTxId = null;
+          renderNoteLinkInfo();
+        });
+      }
+      /* ---------- Note templates ---------- */
+      var NOTE_TEMPLATES = {
+        daily: function () {
+          return { title: 'يومية — ' + fmtDate(todayStr()), content: '📅 اليوم:\n\n✅ أنجزت:\n• \n\n🔜 بكرة:\n• ' };
+        },
+        tasks: function () {
+          return { title: 'قائمة مهام', content: '☐ \n☐ \n☐ ' };
+        },
+        weekly: function () {
+          return { title: 'مراجعة أسبوعية', content: '🏆 إنجازات الأسبوع:\n• \n\n💰 المصاريف:\n• \n\n📚 دروس مستفادة:\n• ' };
+        }
+      };
+      function applyTemplate(kind) {
+        var t = NOTE_TEMPLATES[kind]();
+        if (!t) return;
+        dbInsert('notes', { title: t.title, content: t.content, updated_at: new Date().toISOString() }).then(function (res) {
+          var id = res && res[0] && res[0].id;
+          toast('اتعملت ملاحظة جديدة من القالب');
+          return loadAll().then(function () { if (id) startEditNote(id); });
+        }).catch(function (err) { toast('القالب فشل: ' + err.message, true); });
+      }
+      /* ---------- Category targets ---------- */
+      function saveTarget(cat) {
+        var amtEl = $('budgetList').querySelector('.tgt-amt[data-tgt-cat="' + cat + '"]');
+        var kindEl = $('budgetList').querySelector('.tgt-kind[data-tgt-cat="' + cat + '"]');
+        var amount = amtEl ? num(amtEl.value) : 0;
+        if (!(amount > 0)) { toast('اكتب مبلغ صحيح للهدف', true); return; }
+        var kind = kindEl ? kindEl.value : 'limit';
+        var existing = targetFor(cat);
+        var body = { category: cat, amount: amount, kind: kind };
+        var req = existing ? dbUpdate('targets', existing.id, body) : dbInsert('targets', body);
+        req.then(function () { toast('اتحفظ هدف «' + cat + '»'); return loadAll(); })
+          .catch(function (err) { toast('حفظ الهدف فشل: ' + err.message, true); });
+      }
+      function deleteTarget(id) {
+        dbDelete('targets', id).then(function () { toast('اتحذف الهدف'); return loadAll(); })
+          .catch(function (err) { toast('حذف الهدف فشل: ' + err.message, true); });
+      }
+
       function startEditNote(id) {
         var n = state.notes.filter(function (x) { return String(x.id) === String(id); })[0];
         if (!n) return;
         state.editNoteId = n.id;
+        state.linkTxId = n.linked_tx_id || null;
         $('noteTitle').value = n.title || '';
         $('noteContent').value = n.content || '';
         $('noteFormTitle').textContent = 'تعديل ملاحظة';
         $('noteSubmit').textContent = 'حفظ التعديل';
         $('noteCancel').style.display = '';
+        renderNoteLinkInfo();
         switchView('notes');
         $('noteTitle').focus();
       }
       function resetNoteForm() {
         state.editNoteId = null;
+        state.linkTxId = null;
         $('noteTitle').value = '';
         $('noteContent').value = '';
         $('noteFormTitle').textContent = 'ملاحظة جديدة';
         $('noteSubmit').textContent = 'حفظ الملاحظة';
         $('noteCancel').style.display = 'none';
+        renderNoteLinkInfo();
       }
 
       function askDelete(kind, id, label) {
@@ -1300,13 +1766,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function doDelete() {
         var p = state.pendingDelete;
         if (!p) return;
-        var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : 'notes';
+        var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : p.kind === 'rec' ? 'recurring' : 'notes';
         $('modalBack').className = 'modal-back';
         state.pendingDelete = null;
-        api(table + '?id=eq.' + encodeURIComponent(p.id), { method: 'DELETE' }).then(function () {
+        dbDelete(table, p.id).then(function () {
           if (p.kind === 'tx' && String(state.editTxId) === String(p.id)) resetTxForm();
           if (p.kind === 'note' && String(state.editNoteId) === String(p.id)) resetNoteForm();
           if (p.kind === 'budget') resetBudgetForm();
+          if (p.kind === 'rec' && String(state.editRecId) === String(p.id)) resetRecForm();
           toast('اتحذفت خلاص');
           return loadAll();
         }).catch(function (err) { toast('الحذف فشل: ' + err.message, true); });
@@ -1372,11 +1839,25 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var content = $('noteContent').value.trim();
         if (!title && !content) { toast('اكتب عنوان أو محتوى للملاحظة الأول', true); return; }
         var body = { title: title, content: content, updated_at: new Date().toISOString() };
+        if (state.linkTxId) body.linked_tx_id = state.linkTxId;
+        else if (state.editNoteId) {
+          var cur = state.notes.filter(function (x) { return String(x.id) === String(state.editNoteId); })[0];
+          if (cur && cur.linked_tx_id) body.linked_tx_id = null;
+        }
         busy($('noteSubmit'), true);
-        var req = state.editNoteId
-          ? api('notes?id=eq.' + encodeURIComponent(state.editNoteId), { method: 'PATCH', body: body, prefer: 'return=representation' })
-          : api('notes', { method: 'POST', body: body, prefer: 'return=representation' });
-        req.then(function () {
+        /* If the linked_tx_id column does not exist yet (SQL not applied),
+           retry the save without it so notes keep working. */
+        function saveNote(b) {
+          return state.editNoteId ? dbUpdate('notes', state.editNoteId, b) : dbInsert('notes', b);
+        }
+        saveNote(body).catch(function (err) {
+          if (err.code === '42703' && body.linked_tx_id !== undefined) {
+            delete body.linked_tx_id;
+            state.linkTxId = null;
+            return saveNote(body);
+          }
+          throw err;
+        }).then(function () {
           toast(state.editNoteId ? 'اتعدلت الملاحظة واتحفظت' : 'اتحفظت الملاحظة');
           resetNoteForm();
           return loadAll();
@@ -1384,6 +1865,154 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           .then(function () { busy($('noteSubmit'), false); });
       });
       $('noteCancel').addEventListener('click', resetNoteForm);
+
+      /* ---------- Recurring transactions ---------- */
+      function setRecType(type) {
+        state.recType = type;
+        $('recSegExpense').setAttribute('aria-pressed', type === 'expense' ? 'true' : 'false');
+        $('recSegIncome').setAttribute('aria-pressed', type === 'income' ? 'true' : 'false');
+        fillSelect($('recCategory'), type === 'expense' ? EXPENSE_CATS : INCOME_CATS, false);
+      }
+      function renderRecurring() {
+        var list = $('recList');
+        if (!list) return;
+        $('recMissing').style.display = state.tablesMissing.recurring ? '' : 'none';
+        if (!state.recurring.length) {
+          list.innerHTML = '<div class="empty">مفيش قواعد متكررة لسه — أضف أول قاعدة من فوق</div>';
+          return;
+        }
+        list.innerHTML = state.recurring.map(function (r) {
+          return '<div class="tx">' + catBadge(r.category, 44, 24) +
+            '<div class="main"><div class="t1">' + esc(r.note || r.category) + '</div>' +
+            '<div class="t2">' + (r.type === 'expense' ? 'مصروف' : 'دخل') + ' • كل شهر يوم ' + esc(nf.format(num(r.day_of_month))) +
+            (r.last_run ? ' • آخر تنفيذ: ' + esc(r.last_run) : ' • لسه متنفذتش') + '</div></div>' +
+            '<span class="amt" style="color:' + (r.type === 'expense' ? 'var(--red)' : 'var(--green)') + '">' + (r.type === 'expense' ? '−' : '+') + ' ' + esc(money(num(r.amount))) + '</span>' +
+            '<span class="row-actions">' +
+            '<button type="button" class="icon-btn" data-rec-toggle="' + esc(r.id) + '">' + (r.active === false ? 'متوقفة' : 'شغالة') + '</button>' +
+            '<button type="button" class="icon-btn" data-rec-edit="' + esc(r.id) + '">تعديل</button>' +
+            '<button type="button" class="icon-btn del" data-rec-del="' + esc(r.id) + '">حذف</button>' +
+            '</span></div>';
+        }).join('');
+        list.querySelectorAll('[data-rec-toggle]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var r = state.recurring.filter(function (x) { return String(x.id) === el.getAttribute('data-rec-toggle'); })[0];
+            if (!r) return;
+            dbUpdate('recurring', r.id, { active: r.active === false ? true : false }).then(function () { return loadAll(); })
+              .catch(function (err) { toast('التعديل فشل: ' + err.message, true); });
+          });
+        });
+        list.querySelectorAll('[data-rec-edit]').forEach(function (el) {
+          el.addEventListener('click', function () { startEditRec(el.getAttribute('data-rec-edit')); });
+        });
+        list.querySelectorAll('[data-rec-del]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var r = state.recurring.filter(function (x) { return String(x.id) === el.getAttribute('data-rec-del'); })[0];
+            askDelete('rec', el.getAttribute('data-rec-del'), 'قاعدة متكررة «' + (r ? (r.note || r.category) : '') + '»');
+          });
+        });
+      }
+      function startEditRec(id) {
+        var r = state.recurring.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!r) return;
+        state.editRecId = r.id;
+        setRecType(r.type);
+        $('recCategory').value = r.category;
+        $('recAmount').value = num(r.amount);
+        $('recDay').value = num(r.day_of_month);
+        $('recNote').value = r.note || '';
+        $('recSubmit').textContent = 'حفظ التعديل';
+        $('recCancel').style.display = '';
+        $('recAmount').focus();
+      }
+      function resetRecForm() {
+        state.editRecId = null;
+        $('recForm').reset();
+        setRecType('expense');
+        $('recSubmit').textContent = 'حفظ القاعدة';
+        $('recCancel').style.display = 'none';
+      }
+
+      /* ---------- Budget rollover ---------- */
+      function rollover() {
+        var prev = shiftMonth(state.month, -1);
+        var spentPrev = spentByCat(prev);
+        var jobs = [];
+        var total = 0;
+        EXPENSE_CATS.forEach(function (c) {
+          var bPrev = budgetFor(c.name, prev);
+          if (!bPrev) return;
+          var rem = num(bPrev.amount) - (spentPrev[c.name] || 0);
+          if (rem <= 0) return;
+          total += rem;
+          var bCur = budgetFor(c.name, state.month);
+          var newAmt = (bCur ? num(bCur.amount) : 0) + rem;
+          var body = { category: c.name, amount: Math.round(newAmt * 100) / 100, month: state.month + '-01', updated_at: new Date().toISOString() };
+          jobs.push(bCur ? dbUpdate('budgets', bCur.id, body) : dbInsert('budgets', body));
+        });
+        if (!jobs.length) { toast('مفيش مبلغ متبقي في ' + monthLabel(prev) + ' يترحّل'); return; }
+        busy($('rolloverBtn'), true);
+        Promise.all(jobs).then(function () {
+          toast('تم ترحيل ' + money(total) + ' من ' + monthLabel(prev) + ' لميزانية ' + monthLabel(state.month));
+          return loadAll();
+        }).catch(function (err) { toast('الترحيل فشل: ' + err.message, true); })
+          .then(function () { busy($('rolloverBtn'), false); });
+      }
+
+      /* ---------- Backup: export / import ---------- */
+      function exportBackup() {
+        var data = {
+          app: 'NOTE', version: 2, exported_at: new Date().toISOString(),
+          transactions: state.tx, budgets: state.budgets, notes: state.notes,
+          targets: state.targets, recurring: state.recurring
+        };
+        var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        var a = document.createElement('a');
+        var d = new Date();
+        a.href = URL.createObjectURL(blob);
+        a.download = 'note-backup-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+        toast('اتصدّرت النسخة الاحتياطية');
+      }
+      function importBackup(file) {
+        var reader = new FileReader();
+        reader.onload = function () {
+          var data;
+          try { data = JSON.parse(reader.result); } catch (e) { toast('الملف مش نسخة احتياطية صحيحة', true); return; }
+          var tables = [
+            { key: 'transactions', table: 'transactions', label: 'معاملة' },
+            { key: 'budgets', table: 'budgets', label: 'ميزانية' },
+            { key: 'notes', table: 'notes', label: 'ملاحظة' },
+            { key: 'targets', table: 'targets', label: 'هدف' },
+            { key: 'recurring', table: 'recurring', label: 'قاعدة متكررة' }
+          ];
+          var counts = {}, failed = [];
+          var chain = Promise.resolve();
+          tables.forEach(function (t) {
+            var rows = Array.isArray(data[t.key]) ? data[t.key] : [];
+            if (!rows.length) { counts[t.key] = 0; return; }
+            chain = chain.then(function () {
+              return upsertRows(t.table, rows).then(function (n) {
+                counts[t.key] = n;
+                if (!n) failed.push(t.label);
+              });
+            });
+          });
+          chain.then(function () {
+            var parts = [];
+            if (counts.transactions) parts.push(counts.transactions + ' معاملة');
+            if (counts.budgets) parts.push(counts.budgets + ' ميزانية');
+            if (counts.notes) parts.push(counts.notes + ' ملاحظة');
+            if (counts.targets) parts.push(counts.targets + ' هدف');
+            if (counts.recurring) parts.push(counts.recurring + ' قاعدة متكررة');
+            toast(parts.length ? 'تم الاستيراد: ' + parts.join('، ') : 'مفيش بيانات جديدة في الملف');
+            if (failed.length) toast('متقدرش تستورد: ' + failed.join('، ') + ' — شغّل ملف SQL الأول', true);
+            return loadAll();
+          });
+        };
+        reader.readAsText(file);
+      }
 
       /* ================= Calculator ================= */
       var calc = { expr: '', done: false };
@@ -1510,6 +2139,40 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('txTypeFilter').addEventListener('change', renderTxList);
       $('txCatFilter').addEventListener('change', renderTxList);
       $('noteSearch').addEventListener('input', renderNotes);
+      $('globalSearch').addEventListener('input', function () {
+        state.globalQ = $('globalSearch').value;
+        renderTags();
+        renderGlobalResults();
+      });
+      $('rolloverBtn').addEventListener('click', rollover);
+      $('exportBtn').addEventListener('click', exportBackup);
+      $('importBtn').addEventListener('click', function () { $('importFile').click(); });
+      $('importFile').addEventListener('change', function () {
+        if (this.files && this.files[0]) importBackup(this.files[0]);
+        this.value = '';
+      });
+      document.querySelectorAll('[data-template]').forEach(function (b) {
+        b.addEventListener('click', function () { applyTemplate(b.getAttribute('data-template')); });
+      });
+      $('recForm').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var amount = num($('recAmount').value);
+        var day = parseInt($('recDay').value, 10);
+        if (!(amount > 0)) { toast('اكتب مبلغ صحيح أكبر من صفر', true); return; }
+        if (!(day >= 1 && day <= 31)) { toast('يوم الشهر لازم يكون من 1 لـ 31', true); return; }
+        var body = { type: state.recType, amount: amount, category: $('recCategory').value, day_of_month: day, note: $('recNote').value.trim() };
+        busy($('recSubmit'), true);
+        var req = state.editRecId ? dbUpdate('recurring', state.editRecId, body) : dbInsert('recurring', body);
+        req.then(function () {
+          toast(state.editRecId ? 'اتعدلت القاعدة المتكررة' : 'اتضافت القاعدة المتكررة');
+          resetRecForm();
+          return loadAll();
+        }).catch(function (err) { toast('الحفظ فشل: ' + err.message, true); })
+          .then(function () { busy($('recSubmit'), false); });
+      });
+      $('recCancel').addEventListener('click', resetRecForm);
+      $('recSegExpense').addEventListener('click', function () { setRecType('expense'); });
+      $('recSegIncome').addEventListener('click', function () { setRecType('income'); });
       $('modalConfirm').addEventListener('click', doDelete);
       $('modalCancel').addEventListener('click', function () {
         $('modalBack').className = 'modal-back';
@@ -1532,6 +2195,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('txDate').value = todayStr();
       fillSelect($('budgetCategory'), EXPENSE_CATS, false);
       setTxType('expense', false);
+      setRecType('expense');
       initCalc();
       renderAll();
       loadAll();
