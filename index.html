@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
     <link rel="apple-touch-icon" href="icon-180.png" />
-    <meta name="theme-color" content="#134e4a" />
+    <meta name="theme-color" content="#101613" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -15,51 +15,56 @@
     <title>NOTE</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <style>
       button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; touch-action: manipulation; }
     </style>
     <style>
+      /* ---------- Theme: «الفاخر» — dark green + gold (picked 2026-12-06).
+         Same palette in light and dark mode, so the app always looks
+         like the preview he chose. Values from the shkl-note preview. */
       :root {
-        --bg: #e9f4f2;
-        --surface: #ffffff;
-        --surface-2: #f0f7f5;
-        --ink: #12262b;
-        --muted: #55706b;
-        --line: #cfded9;
-        --navy: #134e4a;
-        --navy-ink: #ffffff;
-        --blue: #0d9488;
-        --blue-dark: #0f766e;
-        --green: #16a34a;
-        --green-bg: #e3f4ea;
-        --red: #c93a3a;
-        --red-bg: #fbe7e7;
-        --amber: #a86e08;
-        --amber-bg: #faf0d7;
-        --chip: #ddefe9;
-        --shadow: 0 1px 2px rgba(19, 78, 74, .06), 0 8px 24px rgba(19, 78, 74, .06);
-        --radius: 14px;
+        --bg: #101613;
+        --surface: #171f1a;
+        --surface-2: #1d2620;
+        --ink: #e9e6da;
+        --muted: #a8a393;
+        --line: #232d26;
+        --navy: #1a2b21;
+        --navy-ink: #f4efdd;
+        --blue: #c9a227;
+        --blue-dark: #e5c558;
+        --green: #7fd6a4;
+        --green-bg: #20392c;
+        --red: #ff9a8a;
+        --red-bg: #3a2320;
+        --amber: #ffd166;
+        --amber-bg: #38300f;
+        --chip: #243028;
+        --shadow: 0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.3);
+        --radius: 18px;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #0a1514;
-          --surface: #122622;
-          --surface-2: #16302c;
-          --ink: #e6f2ef;
-          --muted: #93b3ac;
-          --line: #24443e;
-          --navy: #0b3532;
-          --blue: #2dd4bf;
-          --blue-dark: #5eead4;
-          --green: #4ade80;
-          --green-bg: #14352a;
-          --red: #e06868;
-          --red-bg: #3d1f22;
-          --amber: #e0aa3e;
+          --bg: #101613;
+          --surface: #171f1a;
+          --surface-2: #1d2620;
+          --ink: #e9e6da;
+          --muted: #a8a393;
+          --line: #232d26;
+          --navy: #1a2b21;
+          --navy-ink: #f4efdd;
+          --blue: #c9a227;
+          --blue-dark: #e5c558;
+          --green: #7fd6a4;
+          --green-bg: #20392c;
+          --red: #ff9a8a;
+          --red-bg: #3a2320;
+          --amber: #ffd166;
           --amber-bg: #38300f;
-          --chip: #1d3a35;
-          --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+          --chip: #243028;
+          --shadow: 0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.3);
+          --radius: 18px;
         }
       }
       * { box-sizing: border-box; }
@@ -89,11 +94,11 @@
       .topbar label { font-size: .85rem; opacity: .85; }
       .month-pick {
         display: flex; align-items: center; gap: .5rem;
-        background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.25);
+        background: #1d2620; border: 1px solid #33503c;
         border-radius: 10px; padding: .15rem .6rem;
       }
       .month-pick select {
-        background: transparent; border: 0; color: #fff; font: inherit; font-weight: 600;
+        background: transparent; border: 0; color: #cbbd8a; font: inherit; font-weight: 600;
         min-height: 2.4rem; cursor: pointer;
       }
       .month-pick select:focus { outline: 2px solid #fff; outline-offset: 1px; border-radius: 6px; }
@@ -167,31 +172,31 @@
 
       .btn {
         font: inherit; font-weight: 600; cursor: pointer;
-        border-radius: 10px; border: 1px solid transparent;
+        border-radius: 999px; border: 1px solid transparent;
         padding: .5rem 1rem; min-height: 2.75rem;
         display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
         background: var(--chip); color: var(--ink);
       }
       .btn:active { transform: translateY(1px); }
-      .btn.primary { background: var(--blue); color: #fff; }
+      .btn.primary { background: var(--blue); color: #171204; }
       .btn.primary:hover { background: var(--blue-dark); }
-      .btn.on-navy { background: #fff; color: var(--navy); }
+      .btn.on-navy { background: #c9a227; color: #171204; }
       .btn.ghost { background: transparent; border-color: var(--line); }
       .btn.danger { background: #b91c1c; color: #fff; border-color: #b91c1c; }
       .btn.danger:disabled { opacity: .45; }
       .btn.danger { background: var(--red-bg); color: var(--red); }
-      .btn.small { min-height: 2.4rem; padding: .3rem .7rem; font-size: .9rem; border-radius: 8px; }
+      .btn.small { min-height: 2.4rem; padding: .3rem .7rem; font-size: .9rem; border-radius: 999px; }
       .btn:disabled { opacity: .55; cursor: wait; }
 
       /* ---------- Ready-to-assign banner + stats ---------- */
       .hero { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: .8rem; margin-top: 0; }
       .rta {
-        background: var(--navy); color: #fff; border-radius: var(--radius);
+        background: var(--navy); color: var(--navy-ink); border: 1px solid #33503c; border-radius: var(--radius);
         padding: 1rem 1.1rem; box-shadow: var(--shadow);
         display: flex; flex-direction: column; justify-content: center; gap: .1rem;
       }
       .rta .k { font-size: .9rem; opacity: .85; font-weight: 600; }
-      .rta .v { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+      .rta .v { font-size: 2rem; font-weight: 800; color: #e5c558; font-variant-numeric: tabular-nums; line-height: 1.2; }
       .rta .s { font-size: .82rem; opacity: .75; }
       .rta.neg .v { color: #ffb3b3; }
       .stat {
@@ -215,7 +220,7 @@
         border: 0; background: transparent; color: var(--muted);
         border-radius: 9px; padding: .55rem .5rem; min-height: 2.75rem;
       }
-      .tabs button[aria-selected="true"] { background: var(--navy); color: #fff; }
+      .tabs button[aria-selected="true"] { background: var(--navy); color: var(--navy-ink); }
       .tabs button svg { display: none; }
 
       /* ---------- Cards & sections ---------- */
@@ -404,7 +409,7 @@
       /* ---------- Category icons & donut detail ---------- */
       .cat-ic {
         display: inline-flex; align-items: center; justify-content: center; flex: none;
-        border-radius: 9px; color: #fff;
+        border-radius: 11px; color: #fff;
       }
       .cat-ic svg { display: block; }
       .legend .row { cursor: pointer; border-radius: 9px; padding: .35rem .45rem; margin: 0 -.45rem; border: 0; background: transparent; font: inherit; text-align: inherit; width: calc(100% + .9rem); color: inherit; }
@@ -538,7 +543,7 @@
       .auth-links { margin-top: 1rem; font-size: .9rem; display: flex; flex-direction: column; gap: .5rem; }
       .auth-links button { background: none; border: 0; color: #7dd3c8; cursor: pointer; font: inherit; padding: 0; text-align: right; }
       .auth-err { margin-top: .8rem; color: #fda4af; font-size: .9rem; min-height: 1.2em; }
-      .auth-banner { background: #134e4a; color: #fff; border-radius: 12px; padding: .7rem 1rem; margin: .8rem 0; display: flex; gap: .8rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+      .auth-banner { background: #1a2b21; color: #f4efdd; border: 1px solid #33503c; border-radius: 12px; padding: .7rem 1rem; margin: .8rem 0; display: flex; gap: .8rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
       .img-viewer {
         position: fixed; inset: 0; z-index: 90; background: rgba(5, 15, 14, .92);
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem;
@@ -1658,7 +1663,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       /* Built-in expense categories + user custom categories (from state.customCats). */
       function expenseCats() {
         var custom = (state.customCats || []).map(function (c) {
-          return { name: c.name, color: c.color || '#0d9488', icon: 'tag' };
+          return { name: c.name, color: c.color || '#c9a227', icon: 'tag' };
         });
         return EXPENSE_CATS.concat(custom);
       }
@@ -1671,9 +1676,31 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function iconSVG(key, size) {
         return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON_PATHS[key] || ICON_PATHS.grid) + '</svg>';
       }
+      /* Royal («الفاخر») badge colors: dark tinted background + light
+         icon, exactly as in the preview for the four categories it
+         shows. Any other category (incl. custom ones) gets the same
+         treatment derived from its own color: a dark tint of it as the
+         background, and the color lightened toward white for the icon. */
+      var ROYAL_BADGE = {
+        'أكل وشرب': ['#3a2320', '#ff9a8a'],
+        'مواصلات': ['#20392c', '#7fd6a4'],
+        'فواتير': ['#38300f', '#ffd166'],
+        'تسوق': ['#2a2c22', '#cdd39a']
+      };
+      function mixHex(a, b, f) {
+        function ch(h, i) { return parseInt(h.slice(i, i + 2), 16); }
+        function hx(n) { return ('0' + Math.max(0, Math.min(255, Math.round(n))).toString(16)).slice(-2); }
+        var A = String(a || '#888888').replace('#', ''), B = String(b || '#000000').replace('#', '');
+        if (A.length === 3) A = A.split('').map(function (x) { return x + x; }).join('');
+        if (B.length === 3) B = B.split('').map(function (x) { return x + x; }).join('');
+        return '#' + hx(ch(A, 0) * (1 - f) + ch(B, 0) * f) + hx(ch(A, 2) * (1 - f) + ch(B, 2) * f) + hx(ch(A, 4) * (1 - f) + ch(B, 4) * f);
+      }
       function catBadge(name, box, iconSize) {
         var c = catInfo(name);
-        return '<span class="cat-ic" style="background:' + c.color + ';width:' + box + 'px;height:' + box + 'px">' + iconSVG(c.icon, iconSize) + '</span>';
+        var pair = ROYAL_BADGE[name];
+        var bg = pair ? pair[0] : mixHex(c.color, '#171f1a', 0.78);
+        var fg = pair ? pair[1] : mixHex(c.color, '#ffffff', 0.45);
+        return '<span class="cat-ic" style="background:' + bg + ';color:' + fg + ';width:' + box + 'px;height:' + box + 'px">' + iconSVG(c.icon, iconSize) + '</span>';
       }
 
       /* ================= State & helpers ================= */
@@ -3491,7 +3518,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
 
       /* ================= Custom categories ================= */
-      var CUSTOM_COLORS = ['#0d9488', '#e8833a', '#3a7bd5', '#8e44ad', '#d6455b', '#2e9e6b'];
+      var CUSTOM_COLORS = ['#c9a227', '#e8833a', '#3a7bd5', '#8e44ad', '#d6455b', '#2e9e6b'];
       var customCatColor = CUSTOM_COLORS[0];
       function refreshCategorySelects() {
         fillSelect($('budgetCategory'), expenseCats(), true);
