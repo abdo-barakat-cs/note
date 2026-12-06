@@ -2209,9 +2209,26 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return pendingOutbox;
         });
       }
+      /* Queue one outbox op. DEDUPED by (table, id): the same row must
+         never sit in the queue twice — every edit, every claimLocalData
+         run and every retry used to append another copy, so the queue
+         grew on its own (live 2026-12-06: the same transaction upsert
+         queued 3×, the same budget 2×) and a stuck head op blocked
+         ever-growing copies of rows behind it. The newest op for a row
+         replaces the older ones: the latest row state is what the
+         server needs, and an upsert followed by a delete collapses to
+         just the delete. */
       function queueOutbox(op) {
         lastWriteAt = Date.now();
-        return idbPut('outbox', op).then(function () {
+        return idbGetAll('outbox').catch(function () { return []; }).then(function (ops) {
+          var drops = [];
+          (ops || []).forEach(function (o) {
+            if (o && o.table === op.table && String(o.id) === String(op.id)) drops.push(idbDelete('outbox', o.seq));
+          });
+          return Promise.all(drops);
+        }).then(function () {
+          return idbPut('outbox', op);
+        }).then(function () {
           pendingOutbox++;
           updateSyncBadge();
         });
@@ -2374,6 +2391,16 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return chain;
         });
       }
+      /* Last sync failure (read by the diagnostics card): when the push
+         chain stops on a non-4xx error (network, timeout, 401/403/429,
+         5xx) the op stays pending and nothing behind it uploads — but
+         the app showed no reason at all. Recording the error here names
+         it. Cleared when a sync fully drains. */
+      function recordSyncError(err) {
+        try {
+          localStorage.setItem('note-sync-last-error-v1', JSON.stringify({ ts: nowISO(), status: (err && err.status) || null, message: (err && (err.message || String(err))) || 'خطأ غير معروف' }));
+        } catch (e) {}
+      }
       function syncNow() {
         if (_syncPromise) return _syncPromise;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
@@ -2389,10 +2416,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                (e.g. written offline) just drained — but not the routine
                drain right after a fresh save, which already toasts. */
             if (hadPending > 0 && n === 0 && Date.now() - lastWriteAt > 5000) toast('تم رفع كل البيانات ✓');
+            if (n === 0) { try { localStorage.removeItem('note-sync-last-error-v1'); } catch (e) {} }
             if (n > 0) syncSoon();
             return true;
           })
-          .catch(function () { scheduleSyncRetry(); updateSyncBadge(); return false; })
+          .catch(function (err) { recordSyncError(err); scheduleSyncRetry(); updateSyncBadge(); return false; })
           .then(function (ok) { _syncPromise = null; return ok; });
         return _syncPromise;
       }
@@ -3855,17 +3883,20 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var body = $('syncDiagBody');
         if (!body) return Promise.resolve();
         var dead = readDeadOps();
+        var lastErr = null;
+        try { lastErr = JSON.parse(localStorage.getItem('note-sync-last-error-v1') || 'null'); } catch (e) { lastErr = null; }
         return idbGetAll('outbox').catch(function () { return []; }).then(function (ops) {
           ops = (ops || []).slice().sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
           var h = '<p class="sub">مستنية الرفع: ' + ops.length + ' — متعلقة: ' + dead.length + '</p>';
+          if (lastErr) h += '<p class="sub">آخر خطأ في الرفع: ' + esc(String(lastErr.status || '')) + ' ' + esc(lastErr.message || '') + ' — ' + esc(fmtDateTime(lastErr.ts) || '') + '</p>';
           if (ops.length) {
             h += '<p class="sub">مستنية الرفع (بالترتيب):</p><ul>';
-            ops.slice(0, 30).forEach(function (op) {
+            ops.slice(0, 100).forEach(function (op) {
               var u = (op.row && op.row.user_id) ? ' — user ' + String(op.row.user_id).slice(0, 8) : '';
               h += '<li>' + esc(op.table) + ' / ' + esc(op.op) + ' / ' + esc(String(op.id || '')) + u + '</li>';
             });
             h += '</ul>';
-            if (ops.length > 30) h += '<p class="sub">…و ' + (ops.length - 30) + ' كمان</p>';
+            if (ops.length > 100) h += '<p class="sub">…و ' + (ops.length - 100) + ' كمان</p>';
           }
           if (dead.length) {
             h += '<p class="sub">متعلقة (اترفضت من السيرفر):</p><ul>';
@@ -3874,9 +3905,33 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               h += '<li>' + esc(d.table) + ' / ' + esc(d.op) + ' / ' + esc(String(d.id || '')) + u2 + ' — ' + esc(d.error || '') + '</li>';
             });
             h += '</ul>';
+            h += '<div class="backup-row"><button class="btn primary" type="button" id="retryDeadBtn">إعادة محاولة المتعلقة</button></div>';
           }
           if (!ops.length && !dead.length) h += '<p class="sub">مفيش تغييرات مستنية — كل حاجة مرفوعة ✓</p>';
           body.innerHTML = h;
+          var rb = $('retryDeadBtn');
+          if (rb) rb.onclick = function () { retryDeadOps(); };
+        });
+      }
+      /* Re-queue the parked dead-letter ops (first step of H5/H6): a dead
+         op stays parked forever unless someone retries it — after the
+         server-side fix for its error, this is what lets it upload.
+         The re-queued op goes through the normal deduped queueOutbox,
+         so it replaces any pending copy of the same row. */
+      function retryDeadOps() {
+        var dead = readDeadOps();
+        if (!dead.length) return Promise.resolve();
+        var chain = Promise.resolve();
+        dead.forEach(function (d) {
+          chain = chain.then(function () {
+            return queueOutbox({ op: d.op, table: d.table, id: d.id, row: d.row || null, ts: nowISO() });
+          });
+        });
+        return chain.then(function () {
+          try { localStorage.removeItem(DEAD_KEY); } catch (e) {}
+          toast('رجعت ' + dead.length + ' تغييرات لقايمة الرفع — هتترفع دلوقتي');
+          renderSyncDiag();
+          syncSoon();
         });
       }
       function restoreWipeBackup() {
