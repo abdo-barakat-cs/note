@@ -1210,6 +1210,24 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function wipeLocalAndReload() {
         _dbPromise = null;
+        /* Safety net: before deleting anything, dump a copy of the local
+           data into localStorage. If the wipe was a mistake (e.g. the
+           wrong account signed in), the data is still recoverable. */
+        try {
+          var dump = {};
+          var chain = Promise.resolve();
+          TABLES.concat(['outbox']).forEach(function (t) {
+            chain = chain.then(function () {
+              return idbGetAll(t).catch(function () { return []; }).then(function (rows) { dump[t] = rows || []; });
+            });
+          });
+          chain.then(function () {
+            try {
+              var s = JSON.stringify({ ts: new Date().toISOString(), data: dump });
+              if (s.length < 4000000) localStorage.setItem('note-wipe-backup-v1', s);
+            } catch (e) {}
+          }).catch(function () {});
+        } catch (e) {}
         try { localStorage.removeItem(DEAD_KEY); } catch (e) {}
         try {
           var del = indexedDB.deleteDatabase(DB_NAME);
@@ -1223,7 +1241,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + s.access_token } }).catch(function () {});
         }
         clearSession();
-        wipeLocalAndReload();
+        /* Signing out only ends the session. The data stays on this
+           phone — it belongs to the signed-in account and is already
+           synced to the cloud, and wiping it here once cost the user
+           unsynced transactions. If a DIFFERENT account signs in next,
+           the owner check (afterLogin/gateAuth) wipes then. */
+        location.reload();
       }
       /* Confirmation / password-reset links land back here with a hash:
          #access_token=...&refresh_token=...&type=signup|recovery */
@@ -3388,16 +3411,26 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           .replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); })
           .replace(/٫/g, '.').replace(/٬/g, ',');
       }
-      /* Keep only names that look like real words (mostly Arabic/Latin
-         letters). OCR gibberish (symbols, digits, fragments) is dropped
-         instead of being written into the transaction description. */
-      function cleanItemName(name) {
-        var n = String(name || '').replace(/[*#\-_=+|\\\/(){}\[\]<>~^`'"]+/g, ' ').replace(/\s+/g, ' ').trim();
-        if (n.length < 2) return '';
-        var letters = (n.match(/[\u0600-\u06FFA-Za-z]/g) || []).length;
-        if (letters < 2) return '';
-        if (letters / n.length < 0.6) return '';
-        return n;
+      /* Words that say WHAT was done on a receipt — the operation itself.
+         The description is built from these, not from price tags: a
+         receipt says "شحن كارت الكهرباء", not "155". */
+      var RECEIPT_OP_WORDS = ['شحن', 'دفع', 'سداد', 'تحويل', 'شراء', 'سحب', 'إيداع', 'ايداع', 'تجديد', 'اشتراك', 'تبرع', 'حجز', 'توصيل', 'فاتورة', 'فاتوره', 'كارت', 'رصيد', 'قسط', 'باقة', 'خدمة', 'خدمه', 'كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'موبايل', 'تأمين', 'قرض', 'pay', 'payment', 'transfer', 'recharge', 'top up', 'bill', 'subscription', 'purchase', 'withdraw', 'deposit', 'booking', 'delivery', 'service', 'electricity', 'water', 'internet', 'phone'];
+      var RECEIPT_ACTION_WORDS = ['شحن', 'دفع', 'سداد', 'تحويل', 'شراء', 'سحب', 'إيداع', 'ايداع', 'تجديد', 'اشتراك', 'تبرع', 'حجز', 'pay', 'payment', 'transfer', 'recharge', 'purchase', 'withdraw', 'deposit'];
+      /* Clean one line into a readable phrase: drop the price, the
+         account/reference number, filler words (باستخدام...) and trailing
+         particles (the "ب" in "شحن الكارت ب"). */
+      function cleanPhrase(line) {
+        var s = normalizeDigits(String(line || ''));
+        s = s.replace(/\s+[\d.,]+\s*(?:جنيه|ج\.م|EGP|L\.E\.|ر\.س|د\.إ|\$|€|£)?\s*$/i, '');
+        s = s.replace(/\s+\d{4,}\s*$/, '');
+        s = s.replace(/[*#\-_=+|\\\/(){}\[\]<>~^`'"]+/g, ' ');
+        s = s.replace(/^\s*(باستخدام|بواسطة|عن طريق|تم|تمت)\s+/g, '');
+        s = s.replace(/\s+(إلى حساب|الى حساب|ب|بـ|في|من|إلى|الى|على|لـ|ل|و|مع|عن)\s*$/g, '');
+        s = s.replace(/\s+/g, ' ').trim();
+        if (s.length < 2) return '';
+        var letters = (s.match(/[\u0600-\u06FFA-Za-z]/g) || []).length;
+        if (letters < 2 || letters / s.length < 0.6) return '';
+        return s;
       }
       function parseReceiptText(text) {
         var lines = String(text || '').split('\n').map(function (l) { return normalizeDigits(l).trim(); }).filter(function (l) { return l; });
@@ -3462,7 +3495,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           if (totalWords.test(l) || skipWords.test(l)) return;
           var m = l.match(/^(.*?)\s+([\d.,]+)\s*(?:جنيه|ج\.م|EGP|L\.E\.|ر\.س|د\.إ|\$|€|£)?\s*$/i);
           if (!m) return;
-          var name = cleanItemName(m[1]);
+          var name = cleanPhrase(m[1]);
           var price = parseFloat(m[2].replace(/,/g, ''));
           if (!name) return;
           /* A single Latin word followed by a 5+ digit number is a branch
@@ -3474,6 +3507,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
            digits — receipts print the brand at the top, whatever the
            receipt shape. Generic headers are skipped. */
         var merchant = '';
+        var merchantLine = '';
         var genericHead = /فاتورة|إيصال|نسخة|شكرا|شكراً|thank|welcome|receipt|invoice/i;
         for (var k = 0; k < lines.length; k++) {
           var lk = lines[k];
@@ -3484,16 +3518,68 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           var mkLetters = (ck.match(/[\u0600-\u06FFA-Za-z]/g) || []).length;
           if (mkLetters / ck.length < 0.7) continue;
           merchant = ck;
+          merchantLine = lk;
           break;
         }
-        return { total: total, items: items.slice(0, 6), merchant: merchant };
+        /* Operation phrases: lines that say what was done ("شحن الكارت",
+           "كارت الكهرباء"). Scored so an action line comes first; the
+           description merges phrases that share a word instead of
+           repeating it. Metadata (tax, change, "عملية ناجحة"...) is out. */
+        var phraseSkip = /ضريبة|خصم|رسوم|الباقي|المتبقي|نقدا|نقداً|كاش|فيزا|ماستر|أقل قيمة|اقل قيمة|الحد الأدنى|minimum|عملية ناجحة|عملية ناجحه|تمت العملية|نسخة العميل|شكرا|شكراً|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|thank|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
+        var phraseList = [];
+        lines.forEach(function (l) {
+          if (l === merchantLine) return;
+          if (phraseSkip.test(l) || totalWords.test(l)) return;
+          var p = cleanPhrase(l);
+          if (!p) return;
+          var low = p.toLowerCase();
+          var hits = 0;
+          RECEIPT_OP_WORDS.forEach(function (w) { if (low.indexOf(w.toLowerCase()) !== -1) hits++; });
+          if (!hits) return;
+          var isAction = false;
+          RECEIPT_ACTION_WORDS.forEach(function (w) { if (low.indexOf(w.toLowerCase()) === 0) isAction = true; });
+          phraseList.push({ text: p, score: (isAction ? 10 : 0) + hits * 2 + p.split(' ').length });
+        });
+        phraseList.sort(function (a, b) { return b.score - a.score; });
+        var phrases = [];
+        phraseList.forEach(function (ph) {
+          if (phrases.indexOf(ph.text) === -1) phrases.push(ph.text);
+        });
+        return { total: total, items: items.slice(0, 6), merchant: merchant, phrases: phrases.slice(0, 3) };
       }
-      /* Description text for a parsed receipt: merchant first, then what
-         was bought — "Fawry — شحن الكارت ب". Empty when nothing readable. */
+      /* Description text for a parsed receipt, the way a person would
+         phrase it: merchant first, then what was done — "Fawry — شحن
+         الكارت الكهرباء". Operation phrases merge (shared words are not
+         repeated: "شحن الكارت" + "كارت الكهرباء" -> "شحن الكارت
+         الكهرباء"), then item names that add something new. */
       function receiptNoteText(parsed) {
+        var seen = {};
+        function normWord(w) { return String(w || '').replace(/^ال/, ''); }
+        function addWords(text) {
+          var added = [];
+          String(text || '').split(' ').forEach(function (w) {
+            if (!w) return;
+            var n = normWord(w);
+            if (!seen[n]) { seen[n] = true; added.push(w); }
+          });
+          return added.join(' ');
+        }
+        var main = [];
+        (parsed.phrases || []).slice(0, 3).forEach(function (t) {
+          var added = addWords(t);
+          if (added) main.push(added);
+        });
+        var rest = [];
+        (parsed.items || []).forEach(function (it) {
+          if (rest.length >= 3) return;
+          var added = addWords(it);
+          if (added) rest.push(added);
+        });
+        var desc = main.join(' ');
+        if (rest.length) desc = desc ? desc + '، ' + rest.join('، ') : rest.join('، ');
         var parts = [];
         if (parsed.merchant) parts.push(parsed.merchant);
-        (parsed.items || []).forEach(function (it) { parts.push(it); });
+        if (desc) parts.push(desc);
         return parts.join(' — ');
       }
       /* Receipt words (Arabic + English) -> expense category. The category
