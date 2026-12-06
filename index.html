@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <style>
-      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; }
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; touch-action: manipulation; }
     </style>
     <style>
       :root {
@@ -63,7 +63,8 @@
         }
       }
       * { box-sizing: border-box; }
-      html { -webkit-text-size-adjust: 100%; }
+      html { -webkit-text-size-adjust: 100%; overflow-x: hidden; }
+      img, svg, video { max-width: 100%; }
       body {
         margin: 0;
         background: var(--bg);
@@ -72,6 +73,8 @@
         font-size: 16px;
         line-height: 1.55;
         padding-bottom: 5.5rem;
+        overflow-x: hidden;
+        touch-action: manipulation;
       }
       .wrap { max-width: 1120px; margin: 0 auto; padding: 0 1rem 2rem; }
 
@@ -104,6 +107,12 @@
       .conn .dot { width: .6rem; height: .6rem; border-radius: 50%; background: #f2c14e; flex: none; }
       .conn.ok .dot { background: #43d17c; }
       .conn.bad .dot { background: #ff7a7a; }
+      .sync-badge {
+        display: inline-flex; align-items: center; gap: .4rem;
+        font-size: .82rem; font-weight: 700;
+        border-radius: 999px; padding: .35rem .8rem; min-height: 2.4rem;
+        background: var(--amber-bg); border: 1px solid var(--amber); color: var(--amber);
+      }
       .topbar .spacer { flex: 1; }
       .btn {
         font: inherit; font-weight: 600; cursor: pointer;
@@ -192,6 +201,10 @@
       .legend .sw { width: .8rem; height: .8rem; border-radius: 3px; flex: none; }
       .legend .amt { margin-inline-start: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
       .legend .pct { color: var(--muted); font-size: .85rem; min-width: 3.2em; text-align: left; font-variant-numeric: tabular-nums; }
+      /* Reserve layout space so charts don't shift while loading. */
+      #donutWrap { min-height: 260px; }
+      #barsWrap { min-height: 220px; }
+      .donut-box svg { max-width: 100%; height: auto; }
       .chart-svg { width: 100%; height: auto; display: block; }
       .chart-svg text { font-family: inherit; }
       .empty { color: var(--muted); text-align: center; padding: 1.6rem .5rem; font-size: .95rem; }
@@ -216,7 +229,7 @@
       .row-actions { display: flex; gap: .35rem; }
       .icon-btn {
         font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--surface-2);
-        color: var(--ink); border-radius: 8px; min-width: 2.6rem; min-height: 2.6rem;
+        color: var(--ink); border-radius: 8px; min-width: 2.75rem; min-height: 2.75rem;
         display: inline-flex; align-items: center; justify-content: center; font-size: .85rem; font-weight: 600; padding: 0 .5rem;
       }
       .icon-btn:hover { border-color: var(--blue); color: var(--blue); }
@@ -430,6 +443,10 @@
         .hero { grid-template-columns: 1fr 1fr; }
         .stat .v { font-size: 1.2rem; }
         .rta .v { font-size: 1.7rem; }
+        .tx { flex-wrap: wrap; }
+        .tx .row-actions { width: 100%; justify-content: flex-start; }
+        .tx .cat-ic { width: 38px !important; height: 38px !important; }
+        .tx .cat-ic svg { width: 21px; height: 21px; }
       }
     </style>
   </head>
@@ -443,6 +460,7 @@
             <select id="yearSel" aria-label="السنة"></select>
           </div>
           <span class="spacer"></span>
+          <span class="sync-badge" id="syncBadge" style="display:none">⏳ في تغييرات لسه مرفعتش — هتترفع لما النت يرجع</span>
           <button class="btn on-navy" id="quickAddBtn" type="button">+ إضافة معاملة</button>
         </div>
       </header>
@@ -982,17 +1000,252 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         clearTimeout(toastTimer);
         toastTimer = setTimeout(function () { el.className = 'toast'; }, 3200);
       }
+      /* Debounce keystroke handlers so typing only re-renders the one list it filters. */
+      function debounce(fn, ms) {
+        var t = null;
+        return function () {
+          var args = arguments, ctx = this;
+          clearTimeout(t);
+          t = setTimeout(function () { fn.apply(ctx, args); }, ms);
+        };
+      }
 
-      /* ============ Central data access (all Supabase reads/writes go through here) ============ */
-      function dbInsert(table, body) { return api(table, { method: 'POST', body: body, prefer: 'return=representation' }); }
-      function dbUpdate(table, id, body) { return api(table + '?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: body, prefer: 'return=representation' }); }
-      function dbDelete(table, id) { return api(table + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE' }); }
-      function dbUpsert(table, rows) { return api(table + '?on_conflict=id', { method: 'POST', body: rows, prefer: 'resolution=merge-duplicates,return=representation' }); }
-      function loadTable(path) {
-        return api(path).catch(function () {
-          state.tablesMissing[path.split('?')[0]] = true;
-          return [];
+      /* ============ Offline-first local store (IndexedDB) ============
+         The local store is the source of truth: every read renders from
+         local first, every write lands locally + queues an outbox op that
+         syncNow() pushes to Supabase when online. api() is only used by
+         the sync engine (push/pull). Remote-side deletions cannot be
+         detected with plain GET (no tombstones), so deletions propagate
+         local -> remote via the outbox only. */
+      var DB_NAME = 'note-db';
+      var DB_VERSION = 1;
+      var TABLES = ['transactions', 'budgets', 'notes', 'targets', 'recurring'];
+      /* Real Supabase columns — PostgREST rejects unknown columns. */
+      var HAS_CREATED_AT = { transactions: true, notes: true, targets: true, recurring: true };
+      var HAS_UPDATED_AT = { budgets: true, notes: true };
+      var LWW_TABLES = { budgets: true, notes: true }; /* last-write-wins by updated_at on pull */
+
+      var _dbPromise = null;
+      function idbReq(req) {
+        return new Promise(function (resolve, reject) {
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error || new Error('IndexedDB error')); };
         });
+      }
+      function openDB() {
+        if (_dbPromise) return _dbPromise;
+        _dbPromise = new Promise(function (resolve, reject) {
+          var req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = function () {
+            var db = req.result;
+            TABLES.forEach(function (t) {
+              if (!db.objectStoreNames.contains(t)) db.createObjectStore(t, { keyPath: 'id' });
+            });
+            if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error || new Error('تعذر فتح قاعدة البيانات المحلية')); };
+        });
+        _dbPromise.catch(function () { _dbPromise = null; });
+        return _dbPromise;
+      }
+      function idbPut(store, value) {
+        return openDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(store, 'readwrite');
+            tx.objectStore(store).put(value);
+            tx.oncomplete = function () { resolve(value); };
+            tx.onerror = function () { reject(tx.error || new Error('IndexedDB write failed')); };
+          });
+        });
+      }
+      function idbGet(store, key) {
+        return openDB().then(function (db) {
+          return idbReq(db.transaction(store, 'readonly').objectStore(store).get(key));
+        });
+      }
+      function idbGetAll(store) {
+        return openDB().then(function (db) {
+          return idbReq(db.transaction(store, 'readonly').objectStore(store).getAll());
+        });
+      }
+      function idbDelete(store, key) {
+        return openDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(store, 'readwrite');
+            tx.objectStore(store).delete(key);
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error || new Error('IndexedDB delete failed')); };
+          });
+        });
+      }
+      function idbCount(store) {
+        return openDB().then(function (db) {
+          return idbReq(db.transaction(store, 'readonly').objectStore(store).count());
+        });
+      }
+
+      function newId() {
+        if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+        return 'local-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
+      }
+      function nowISO() { return new Date().toISOString(); }
+      function stampRow(table, row) {
+        if (HAS_CREATED_AT[table] && !row.created_at) row.created_at = nowISO();
+        if (HAS_UPDATED_AT[table] && !row.updated_at) row.updated_at = nowISO();
+        return row;
+      }
+      function copyRow(body) {
+        var row = {};
+        Object.keys(body || {}).forEach(function (k) { row[k] = body[k]; });
+        return row;
+      }
+
+      /* ---------- Sync badge + outbox ---------- */
+      var pendingOutbox = 0;
+      function updateSyncBadge() {
+        var badge = $('syncBadge');
+        return idbCount('outbox').then(function (n) {
+          pendingOutbox = n;
+          if (badge) badge.style.display = n > 0 ? '' : 'none';
+          return n;
+        }).catch(function () {
+          if (badge) badge.style.display = pendingOutbox > 0 ? '' : 'none';
+          return pendingOutbox;
+        });
+      }
+      function queueOutbox(op) {
+        return idbPut('outbox', op).then(function () {
+          pendingOutbox++;
+          updateSyncBadge();
+        });
+      }
+
+      /* ---------- Sync engine ---------- */
+      var _syncPromise = null;
+      var _syncRetryTimer = null;
+      var _syncSoonTimer = null;
+      function scheduleSyncRetry() {
+        if (_syncRetryTimer) return;
+        _syncRetryTimer = setTimeout(function () { _syncRetryTimer = null; syncNow(); }, 30000);
+      }
+      function syncSoon() {
+        if (_syncSoonTimer) clearTimeout(_syncSoonTimer);
+        _syncSoonTimer = setTimeout(function () { _syncSoonTimer = null; syncNow(); }, 500);
+      }
+      /* Merge rule for pulled rows: unknown id -> take remote. budgets/notes
+         -> last-write-wins by updated_at (remote only if strictly newer).
+         Other tables have no updated_at -> a known id keeps the local row. */
+      function mergeRemoteRow(table, localRow, remoteRow) {
+        if (!localRow) return remoteRow;
+        if (LWW_TABLES[table]) {
+          var l = String(localRow.updated_at || ''), r = String(remoteRow.updated_at || '');
+          return r > l ? remoteRow : localRow;
+        }
+        return localRow;
+      }
+      function pullAll() {
+        return Promise.all([
+          api('transactions?select=*&order=trans_date.desc,created_at.desc'),
+          api('budgets?select=*'),
+          api('notes?select=*&order=updated_at.desc'),
+          api('recurring?select=*&order=day_of_month.asc'),
+          api('targets?select=*')
+        ]).then(function (res) {
+          var jobs = [];
+          TABLES.forEach(function (table, i) {
+            var remote = res[i] || [];
+            jobs.push(idbGetAll(table).then(function (locals) {
+              var byId = {};
+              locals.forEach(function (r) { byId[String(r.id)] = r; });
+              var puts = [];
+              remote.forEach(function (rr) {
+                var winner = mergeRemoteRow(table, byId[String(rr.id)], rr);
+                if (winner === rr) puts.push(idbPut(table, rr));
+              });
+              return Promise.all(puts);
+            }));
+          });
+          return Promise.all(jobs);
+        });
+      }
+      /* Push outbox ops IN ORDER (seq). A failed op stops the chain so
+         later ops keep their order for the next attempt. */
+      function pushOutbox() {
+        return idbGetAll('outbox').then(function (ops) {
+          ops.sort(function (a, b) { return a.seq - b.seq; });
+          var chain = Promise.resolve();
+          ops.forEach(function (entry) {
+            chain = chain.then(function () {
+              var req;
+              if (entry.op === 'delete') {
+                req = api(entry.table + '?id=eq.' + encodeURIComponent(entry.id), { method: 'DELETE' });
+              } else {
+                req = api(entry.table + '?on_conflict=id', { method: 'POST', body: [entry.row], prefer: 'resolution=merge-duplicates,return=representation' });
+              }
+              return req.then(function () { return idbDelete('outbox', entry.seq); });
+            });
+          });
+          return chain;
+        });
+      }
+      function syncNow() {
+        if (_syncPromise) return _syncPromise;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
+        _syncPromise = pushOutbox()
+          .then(function () { return pullAll(); })
+          .then(function () { return readLocalIntoState(); })
+          .then(function () { return updateSyncBadge(); })
+          .then(function (n) { if (n > 0) syncSoon(); return true; })
+          .catch(function () { scheduleSyncRetry(); updateSyncBadge(); return false; })
+          .then(function (ok) { _syncPromise = null; return ok; });
+        return _syncPromise;
+      }
+
+      /* ============ Central data access (local-first; resolves like PostgREST return=representation) ============ */
+      function dbInsert(table, body) {
+        var row = copyRow(body);
+        if (!row.id) row.id = newId();
+        stampRow(table, row);
+        return idbPut(table, row).then(function () {
+          return queueOutbox({ op: 'upsert', table: table, id: row.id, row: row, ts: nowISO() });
+        }).then(function () { syncSoon(); return [row]; });
+      }
+      function dbUpdate(table, id, body) {
+        return idbGet(table, id).then(function (local) {
+          var row = local || { id: id };
+          Object.keys(body || {}).forEach(function (k) { row[k] = body[k]; });
+          if (HAS_UPDATED_AT[table] && !body.updated_at) row.updated_at = nowISO();
+          return idbPut(table, row).then(function () {
+            return queueOutbox({ op: 'upsert', table: table, id: row.id, row: row, ts: nowISO() });
+          }).then(function () { syncSoon(); return [row]; });
+        });
+      }
+      function dbDelete(table, id) {
+        return idbDelete(table, id).then(function () {
+          return queueOutbox({ op: 'delete', table: table, id: id, row: null, ts: nowISO() });
+        }).then(function () { syncSoon(); });
+      }
+      function dbUpsert(table, rows) {
+        var saved = [];
+        var chain = Promise.resolve();
+        rows.forEach(function (body) {
+          chain = chain.then(function () {
+            var row = copyRow(body);
+            if (!row.id) row.id = newId();
+            stampRow(table, row);
+            saved.push(row);
+            return idbPut(table, row).then(function () {
+              return queueOutbox({ op: 'upsert', table: table, id: row.id, row: row, ts: nowISO() });
+            });
+          });
+        });
+        return chain.then(function () { syncSoon(); return saved; });
+      }
+      function loadTable(path) {
+        var table = String(path || '').split('?')[0];
+        if (TABLES.indexOf(table) === -1) return Promise.resolve([]);
+        return idbGetAll(table).catch(function () { return []; });
       }
       /* Bulk upsert that falls back to one row at a time so a single bad row
          does not sink the whole import; returns how many rows were saved. */
@@ -1010,7 +1263,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           });
       }
 
-      /* ================= Load from Supabase ================= */
+      /* ================= Load: local first, sync in background ================= */
       function setConn(mode, text) {
         var pill = $('connPill');
         if (!pill) return;
@@ -1018,35 +1271,65 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var t = $('connText');
         if (t) t.textContent = text;
       }
-      function loadAll(skipRec) {
-        setConn('', 'جاري الاتصال بقاعدة البيانات…');
-        $('connError').className = 'conn-error';
-        return Promise.all([
-          api('transactions?select=*&order=trans_date.desc,created_at.desc'),
-          api('budgets?select=*'),
-          api('notes?select=*&order=updated_at.desc'),
-          loadTable('recurring?select=*&order=day_of_month.asc'),
-          loadTable('targets?select=*')
-        ]).then(function (res) {
-          state.tx = res[0] || [];
-          state.budgets = res[1] || [];
-          state.notes = res[2] || [];
-          state.recurring = res[3] || [];
-          state.targets = res[4] || [];
-          state.loaded = true;
-          setConn('ok', 'متصل — كل حاجة بتتحفظ في قاعدة البيانات');
-          if (skipRec) { renderAll(); return; }
-          return runRecurring().then(function (fired) {
-            if (fired) return loadAll(true);
-            renderAll();
+      function sortState() {
+        state.tx.sort(function (a, b) {
+          var d = String(b.trans_date || '').localeCompare(String(a.trans_date || ''));
+          return d || String(b.created_at || '').localeCompare(String(a.created_at || ''));
+        });
+        state.notes.sort(function (a, b) {
+          return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''));
+        });
+        state.recurring.sort(function (a, b) { return num(a.day_of_month) - num(b.day_of_month); });
+      }
+      function readLocalIntoState() {
+        return Promise.all(TABLES.map(function (t) { return idbGetAll(t).catch(function () { return []; }); }))
+          .then(function (res) {
+            state.tx = res[0] || [];
+            state.budgets = res[1] || [];
+            state.notes = res[2] || [];
+            state.recurring = res[3] || [];
+            state.targets = res[4] || [];
+            sortState();
           });
-        }).catch(function (err) {
-          state.loaded = false;
-          setConn('bad', 'تعذر الاتصال بقاعدة البيانات');
-          var box = $('connError');
-          box.className = 'conn-error show';
-          $('connErrorMsg').textContent = 'السبب: ' + err.message + (err.code ? ' (كود: ' + err.code + ')' : '');
-          $('connFix').style.display = (err.code === '42501' || err.status === 401 || err.status === 403) ? 'block' : 'none';
+      }
+      function localIsEmpty() {
+        return !state.tx.length && !state.budgets.length && !state.notes.length && !state.targets.length && !state.recurring.length;
+      }
+      function showOfflineFirstRunBox() {
+        setConn('bad', 'تعذر الاتصال بقاعدة البيانات');
+        var box = $('connError');
+        box.className = 'conn-error show';
+        $('connErrorMsg').textContent = 'مفيش اتصال بالإنترنت ولسه مفيش بيانات محفوظة على الجهاز. اتصل بالإنترنت مرة واحدة عشان تنزل بياناتك، وبعدها التطبيق هيشتغل من غير نت.';
+        $('connFix').style.display = 'none';
+      }
+      function loadAll(skipRec) {
+        $('connError').className = 'conn-error';
+        $('connFix').style.display = 'none';
+        return readLocalIntoState().then(function () {
+          state.loaded = true;
+          renderAll();
+          updateSyncBadge();
+          return syncNow();
+        }).then(function (synced) {
+          return readLocalIntoState().then(function () {
+            renderAll();
+            updateSyncBadge();
+            if (!synced && localIsEmpty()) { showOfflineFirstRunBox(); return; }
+            if (skipRec) return;
+            return runRecurring().then(function (fired) {
+              if (fired) return loadAll(true);
+              renderAll();
+            });
+          });
+        }).catch(function () {
+          /* IndexedDB itself failed: without the local store the app cannot run. */
+          if (!state.loaded) {
+            setConn('bad', 'تعذر الاتصال بقاعدة البيانات');
+            var box = $('connError');
+            box.className = 'conn-error show';
+            $('connErrorMsg').textContent = 'تعذر فتح قاعدة البيانات المحلية على جهازك. جرّب تفتح التطبيق من متصفح تاني أو تأكد إن التخزين المحلي مسموح.';
+            $('connFix').style.display = 'none';
+          }
           renderAll();
         });
       }
@@ -1795,8 +2078,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (!body.trans_date) { toast('اختار تاريخ المعاملة', true); return; }
         busy($('txSubmit'), true);
         var req = state.editTxId
-          ? api('transactions?id=eq.' + encodeURIComponent(state.editTxId), { method: 'PATCH', body: body, prefer: 'return=representation' })
-          : api('transactions', { method: 'POST', body: body, prefer: 'return=representation' });
+          ? dbUpdate('transactions', state.editTxId, body)
+          : dbInsert('transactions', body);
         req.then(function () {
           toast(state.editTxId ? 'اتعدلت المعاملة واتحفظت' : 'اتضافت المعاملة واتحفظت');
           resetTxForm();
@@ -1818,11 +2101,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         busy($('budgetSubmit'), true);
         var req;
         if (state.editBudgetId) {
-          req = api('budgets?id=eq.' + encodeURIComponent(state.editBudgetId), { method: 'PATCH', body: body, prefer: 'return=representation' });
+          req = dbUpdate('budgets', state.editBudgetId, body);
         } else if (existing) {
-          req = api('budgets?id=eq.' + encodeURIComponent(existing.id), { method: 'PATCH', body: body, prefer: 'return=representation' });
+          req = dbUpdate('budgets', existing.id, body);
         } else {
-          req = api('budgets', { method: 'POST', body: body, prefer: 'return=representation' });
+          req = dbInsert('budgets', body);
         }
         req.then(function () {
           toast('اتحفظت ميزانية «' + cat + '»');
@@ -2135,15 +2418,18 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('txAmount').focus();
       });
       $('retryBtn').addEventListener('click', loadAll);
-      $('txSearch').addEventListener('input', renderTxList);
+      window.addEventListener('online', function () { syncNow(); });
+      /* Retry pending outbox ops every 30s, but only while there is something to push. */
+      setInterval(function () { if (pendingOutbox > 0) syncNow(); }, 30000);
+      $('txSearch').addEventListener('input', debounce(renderTxList, 200));
       $('txTypeFilter').addEventListener('change', renderTxList);
       $('txCatFilter').addEventListener('change', renderTxList);
-      $('noteSearch').addEventListener('input', renderNotes);
-      $('globalSearch').addEventListener('input', function () {
+      $('noteSearch').addEventListener('input', debounce(renderNotes, 200));
+      $('globalSearch').addEventListener('input', debounce(function () {
         state.globalQ = $('globalSearch').value;
         renderTags();
         renderGlobalResults();
-      });
+      }, 250));
       $('rolloverBtn').addEventListener('click', rollover);
       $('exportBtn').addEventListener('click', exportBackup);
       $('importBtn').addEventListener('click', function () { $('importFile').click(); });
