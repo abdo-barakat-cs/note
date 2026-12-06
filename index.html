@@ -1060,6 +1060,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <button class="btn danger" type="button" id="wipeDiscardBtn">حذف النسخة نهائيًا</button>
             </div>
           </div>
+          <div class="card" id="syncDiagCard">
+            <h2>تشخيص المزامنة</h2>
+            <p class="sub">التغييرات اللي لسه مرفعتش للسيرفر، والتغييرات اللي اترفضت واتعلقت — للتشخيص بس، ومش بتغير أي بيانات</p>
+            <div id="syncDiagBody"><p class="sub">…</p></div>
+          </div>
         </div>
       </section>
       <section class="view" id="view-rec">
@@ -3259,6 +3264,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function switchView(view) {
         state.view = view;
+        if (view === 'backup') renderSyncDiag();
         document.querySelectorAll('.tabs button').forEach(function (b) {
           b.setAttribute('aria-selected', b.getAttribute('data-view') === view ? 'true' : 'false');
         });
@@ -3827,6 +3833,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function refreshWipeBackupUI() {
         var card = $('wipeBackupCard');
         if (!card) return;
+        renderSyncDiag();
         readWipeBackup().then(function (rec) {
           if (!rec || !rec.data) { card.style.display = 'none'; return; }
           var n = 0;
@@ -3835,6 +3842,42 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           $('wipeBackupInfo').textContent = 'اتحفظت ' + (fmtDateTime(rec.ts) || '') + ' وفيها ' + n + ' صف من بياناتك' + skipped + '. استرجعها لو المسح كان غلط، أو احذفها نهائيًا.';
           card.style.display = '';
         }).catch(function () { card.style.display = 'none'; });
+      }
+      /* Sync diagnostics (read-only): show the parked dead-letter ops and
+         the pending outbox queue in the Backup view, so a stuck sync can
+         be diagnosed from the app itself instead of DevTools (the cloud
+         browser cannot open DevTools, and the user should not have to
+         paste console snippets). First step toward the H5/H6 dead-letter
+         UI; this one only READS — no retry, no delete, no data change. */
+      function renderSyncDiag() {
+        var card = $('syncDiagCard');
+        if (!card) return Promise.resolve();
+        var body = $('syncDiagBody');
+        if (!body) return Promise.resolve();
+        var dead = readDeadOps();
+        return idbGetAll('outbox').catch(function () { return []; }).then(function (ops) {
+          ops = (ops || []).slice().sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
+          var h = '<p class="sub">مستنية الرفع: ' + ops.length + ' — متعلقة: ' + dead.length + '</p>';
+          if (ops.length) {
+            h += '<p class="sub">مستنية الرفع (بالترتيب):</p><ul>';
+            ops.slice(0, 30).forEach(function (op) {
+              var u = (op.row && op.row.user_id) ? ' — user ' + String(op.row.user_id).slice(0, 8) : '';
+              h += '<li>' + esc(op.table) + ' / ' + esc(op.op) + ' / ' + esc(String(op.id || '')) + u + '</li>';
+            });
+            h += '</ul>';
+            if (ops.length > 30) h += '<p class="sub">…و ' + (ops.length - 30) + ' كمان</p>';
+          }
+          if (dead.length) {
+            h += '<p class="sub">متعلقة (اترفضت من السيرفر):</p><ul>';
+            dead.forEach(function (d) {
+              var u2 = (d.row && d.row.user_id) ? ' — user ' + String(d.row.user_id).slice(0, 8) : '';
+              h += '<li>' + esc(d.table) + ' / ' + esc(d.op) + ' / ' + esc(String(d.id || '')) + u2 + ' — ' + esc(d.error || '') + '</li>';
+            });
+            h += '</ul>';
+          }
+          if (!ops.length && !dead.length) h += '<p class="sub">مفيش تغييرات مستنية — كل حاجة مرفوعة ✓</p>';
+          body.innerHTML = h;
+        });
       }
       function restoreWipeBackup() {
         busy($('wipeRestoreBtn'), true);
