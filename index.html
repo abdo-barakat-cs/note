@@ -243,19 +243,22 @@
       .chart-svg text { font-family: inherit; }
       .empty { color: var(--muted); text-align: center; padding: 1.6rem .5rem; font-size: .95rem; }
 
-      /* ---------- Budget rows ---------- */
-      .bhead, .brow {
-        display: grid; grid-template-columns: 1.4fr .8fr .8fr .8fr auto;
-        gap: .35rem .6rem; align-items: center; padding: .55rem .2rem;
+      /* ---------- Budget rows: stacked — budget on top, spent under it ---------- */
+      .bhead { display: none; }
+      .brow {
+        display: grid; gap: .45rem; padding: .8rem .2rem;
+        border-bottom: 1px solid var(--line);
       }
-      .bhead { color: var(--muted); font-size: .83rem; font-weight: 700; border-bottom: 2px solid var(--line); }
-      .brow { border-bottom: 1px solid var(--line); }
       .brow:last-child { border-bottom: 0; }
-      .brow .cat { font-weight: 700; display: flex; align-items: center; gap: .5rem; }
+      .brow .cat { font-weight: 700; display: flex; align-items: center; gap: .5rem; flex: 1; min-width: 0; }
       .brow .cat .sw { width: .8rem; height: .8rem; border-radius: 3px; flex: none; }
-      .brow .num { font-variant-numeric: tabular-nums; font-weight: 600; }
-      .brow .avail { font-weight: 700; }
-      .brow .barcell { grid-column: 1 / -1; }
+      .brow-top { display: flex; align-items: center; gap: .6rem; }
+      .b-assign { text-align: end; flex: none; }
+      .b-assign .b-lbl, .b-num .b-lbl { display: block; font-size: .74rem; color: var(--muted); font-weight: 600; }
+      .b-assign .b-val { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .b-inh { display: block; font-size: .72rem; color: var(--muted); }
+      .brow-nums { display: flex; gap: 1.4rem; }
+      .b-num .b-val { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
       .bar { height: .5rem; background: var(--chip); border-radius: 99px; overflow: hidden; }
       .bar i { display: block; height: 100%; background: var(--blue); border-radius: 99px; }
       .bar i.over { background: var(--red); }
@@ -556,14 +559,7 @@
           width: 26px; height: 3px; border-radius: 999px; background: var(--blue);
         }
         .toast { bottom: 5.6rem; }
-        .bhead { display: none; }
-        .brow { grid-template-columns: 1fr 1fr 1fr; }
-        .brow .cat { grid-column: 1 / -1; }
-        .brow .num::before {
-          content: attr(data-l); display: block;
-          font-size: .74rem; color: var(--muted); font-weight: 600;
-        }
-        .brow .acts { grid-column: 1 / -1; }
+        .brow .cat { font-size: .95rem; }
         .form-grid { grid-template-columns: 1fr; }
         .form-grid .wide { grid-column: span 1; }
         .hero { grid-template-columns: 1fr 1fr; }
@@ -823,7 +819,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           </div>
           <div class="card">
             <h2>ميزانيات <span id="budgetListMonth"></span></h2>
-            <p class="sub">حدد هدف لكل تصنيف من الصف بتاعه — حد صرف أو هدف توفير (هدف التوفير بيتخصم من المتبقي أوتوماتيك)</p>
+            <p class="sub">الميزانية بتتكرر كل شهر أوتوماتيك — غيّر الشهر من فوق وهتلاقي نفس الميزانية، والمصروف والمتبقي بيتغيروا على طول مع كل معاملة. حدد هدف لكل تصنيف من الصف بتاعه — حد صرف أو هدف توفير (هدف التوفير بيتخصم من المتبقي أوتوماتيك)</p>
             <div class="form-actions" style="margin:0 0 .6rem">
               <button class="btn" type="button" id="rolloverBtn">رحّل المتبقي من الشهر اللي فات</button>
             </div>
@@ -1678,14 +1674,30 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           });
           return found ? s : null;
         }
-        var b = budgetFor(cat, state.month);
-        return b ? num(b.amount) : null;
+        var eff = effectiveBudget(cat, state.month);
+        return eff ? num(eff.row.amount) : null;
       }
       function budgetFor(cat, ym) {
         for (var i = 0; i < state.budgets.length; i++) {
           if (state.budgets[i].category === cat && budgetMonth(state.budgets[i]) === ym) return state.budgets[i];
         }
         return null;
+      }
+      /* Effective budget for a category in a month: the month's own row,
+         or — when the month has none — the most recent earlier month's
+         budget, carried over automatically. So the budget exists for ANY
+         month without re-entering it. Editing a carried-over budget
+         creates a real row for the current month. */
+      function effectiveBudget(cat, ym) {
+        var b = budgetFor(cat, ym);
+        if (b) return { row: b, inherited: false, fromMonth: ym };
+        var best = null;
+        state.budgets.forEach(function (x) {
+          if (x.category !== cat) return;
+          var m = budgetMonth(x);
+          if (m < ym && (!best || m > budgetMonth(best))) best = x;
+        });
+        return best ? { row: best, inherited: true, fromMonth: budgetMonth(best) } : null;
       }
       var toastTimer = null;
       function toast(msg, isErr) {
@@ -2153,8 +2165,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var mList = monthTx(state.month);
         var inc = sumType(mList, 'income');
         var exp = sumType(mList, 'expense');
-        var assigned = state.budgets.reduce(function (s, b) {
-          return budgetMonth(b) === state.month ? s + num(b.amount) : s;
+        var assigned = expenseCats().reduce(function (s, c) {
+          var eff = effectiveBudget(c.name, state.month);
+          return s + (eff ? num(eff.row.amount) : 0);
         }, 0);
         var rta = inc - assigned;
         var bal = sumType(state.tx, 'income') - sumType(state.tx, 'expense');
@@ -2480,8 +2493,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function budgetRowHTML(cat, withActions) {
         var spent = spentByCat(state.month)[cat.name] || 0;
-        var b = budgetFor(cat.name, state.month);
-        var assigned = b ? num(b.amount) : 0;
+        var eff = effectiveBudget(cat.name, state.month);
+        var assigned = eff ? num(eff.row.amount) : 0;
         var tgt = withActions ? targetFor(cat.name) : null;
         /* A savings target is reserved from the budget automatically:
            writing 100 as the target takes 100 off what is left to
@@ -2493,9 +2506,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var barCls = spent > assigned && assigned >= 0 && spent > 0 ? 'over' : '';
         var acts = '';
         if (withActions) {
+          /* Edit/delete act on a real row of THIS month only. A
+             carried-over budget shows "تخصيص" — saving it creates a
+             real row for the current month instead of editing the
+             old month's row. */
+          var real = !!(eff && !eff.inherited);
           acts = '<span class="row-actions">' +
-            '<button type="button" class="icon-btn" data-bedit="' + esc(cat.name) + '">' + (b ? 'تعديل' : 'تخصيص') + '</button>' +
-            (b ? '<button type="button" class="icon-btn del" data-bdel="' + esc(b.id) + '" data-bname="' + esc(cat.name) + '">حذف</button>' : '') +
+            '<button type="button" class="icon-btn" data-bedit="' + esc(cat.name) + '">' + (real ? 'تعديل' : 'تخصيص') + '</button>' +
+            (real ? '<button type="button" class="icon-btn del" data-bdel="' + esc(eff.row.id) + '" data-bname="' + esc(cat.name) + '">حذف</button>' : '') +
             '</span>';
         }
         var tgtCell = '';
@@ -2525,12 +2543,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             tgtProg + '</span>';
         }
         return '<div class="brow">' +
-          '<span class="cat">' + catBadge(cat.name, 30, 17) + esc(cat.name) + '</span>' +
-          '<span class="num" data-l="المخصص">' + esc(money(assigned)) + '</span>' +
-          '<span class="num" data-l="المصروف">' + esc(money(spent)) + '</span>' +
-          '<span class="num avail" data-l="المتبقي" style="color:' + (avail < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(avail)) + '</span>' +
-          '<span class="acts">' + acts + '</span>' +
-          '<span class="barcell"><span class="bar"><i class="' + barCls + '" style="width:' + Math.min(pct, 100) + '%"></i></span></span>' +
+          '<div class="brow-top"><span class="cat">' + catBadge(cat.name, 30, 17) + esc(cat.name) + '</span>' +
+          '<span class="b-assign"><span class="b-lbl">الميزانية</span><span class="b-val">' + esc(money(assigned)) + '</span>' +
+          (eff && eff.inherited ? '<span class="b-inh">من ' + esc(monthLabel(eff.fromMonth)) + '</span>' : '') + '</span>' +
+          acts + '</div>' +
+          '<span class="bar"><i class="' + barCls + '" style="width:' + Math.min(pct, 100) + '%"></i></span>' +
+          '<div class="brow-nums">' +
+          '<span class="b-num"><span class="b-lbl">صرفت</span><span class="b-val">' + esc(money(spent)) + '</span></span>' +
+          '<span class="b-num"><span class="b-lbl">متبقي</span><span class="b-val" style="color:' + (avail < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(avail)) + '</span></span>' +
+          '</div>' +
           tgtCell +
           '</div>';
       }
@@ -3096,7 +3117,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           if (rem <= 0) return;
           total += rem;
           var bCur = budgetFor(c.name, state.month);
-          var newAmt = (bCur ? num(bCur.amount) : 0) + rem;
+          var effCur = effectiveBudget(c.name, state.month);
+          var newAmt = (effCur ? num(effCur.row.amount) : 0) + rem;
           var body = { category: c.name, amount: Math.round(newAmt * 100) / 100, month: state.month + '-01', updated_at: new Date().toISOString() };
           jobs.push(bCur ? dbUpdate('budgets', bCur.id, body) : dbInsert('budgets', body));
         });
