@@ -432,6 +432,57 @@
       }
       .backup-row { display: flex; gap: .5rem; flex-wrap: wrap; }
 
+      /* ---------- New features (v3) ---------- */
+      .seg button[aria-pressed="true"] { background: var(--navy); color: #fff; }
+      .color-sw-row { display: flex; gap: .5rem; flex-wrap: wrap; padding: .2rem 0; }
+      .color-sw { width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+      .color-sw.sel { border-color: var(--ink); outline: 2px solid var(--line); outline-offset: 2px; }
+      .debt-totals { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-bottom: .8rem; }
+      .debt-total { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .1rem; }
+      .debt-total .k { font-size: .85rem; color: var(--muted); font-weight: 600; }
+      .debt-total .v { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .debt-settled { margin-top: .8rem; }
+      .debt-settled summary { cursor: pointer; font-weight: 700; color: var(--muted); min-height: 2.75rem; display: flex; align-items: center; }
+      .receipt-row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+      .receipt-row img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+      .receipt-row input[type="file"] { flex: 1; min-width: 200px; }
+      .lock-overlay {
+        position: fixed; inset: 0; z-index: 100; background: var(--navy); color: #fff;
+        display: flex; align-items: center; justify-content: center; padding: 1rem;
+      }
+      .lock-box { text-align: center; width: min(92vw, 340px); }
+      .lock-box.shake { animation: shk .3s; }
+      @keyframes shk { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+      .lock-ic { font-size: 2.2rem; }
+      .lock-title { font-size: 1.3rem; font-weight: 700; margin-top: .4rem; }
+      .lock-sub { opacity: .8; font-size: .92rem; margin-top: .2rem; }
+      .lock-dots { margin-top: 1rem; }
+      .lock-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.6); display: inline-block; margin: 0 .3rem; }
+      .lock-dots i.on { background: #fff; border-color: #fff; }
+      .lock-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-top: 1.2rem; }
+      .lock-keys button {
+        min-height: 3.6rem; font-size: 1.4rem; font-weight: 700; border-radius: 50%;
+        border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; cursor: pointer;
+      }
+      .lock-keys button:active { background: rgba(255,255,255,.2); }
+      .lock-keys button.fn { font-size: 1.1rem; }
+      .lock-keys .empty-cell { min-height: 3.6rem; }
+      .lock-hint { margin-top: 1rem; font-size: .85rem; opacity: .85; line-height: 1.5; }
+      .lock-cancel { margin-top: 1rem; background: transparent; border-color: rgba(255,255,255,.4); color: #fff; }
+      .img-viewer {
+        position: fixed; inset: 0; z-index: 90; background: rgba(5, 15, 14, .92);
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem;
+      }
+      .img-viewer img { max-width: 100%; max-height: 80vh; border-radius: 12px; }
+      @media print {
+        body { padding-bottom: 0; background: #fff; }
+        .topbar, .tabs, .toast, .modal-back, #lockOverlay, #imgViewer, .conn-error { display: none !important; }
+        #view-overview, #view-budget, #view-notes, #view-calc { display: none !important; }
+        #view-tx .card:not(.print-card) { display: none !important; }
+        .stmt-actions { display: none !important; }
+        .card { box-shadow: none; }
+      }
+
       /* ---------- Responsive ---------- */
       @media (max-width: 860px) {
         .hero { grid-template-columns: 1fr 1fr; }
@@ -596,13 +647,71 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <div id="reportBody"></div>
             </div>
           </div>
+          <div class="card" id="remindCard">
+            <h2>تذكيرات</h2>
+            <p class="sub">معاملات متكررة مستحقة قريب — دوس «تم الدفع» عشان تسجلها دلوقتي</p>
+            <div id="remindList"></div>
+          </div>
+          <div class="card">
+            <h2>ديون وسلف</h2>
+            <p class="sub">فلوس ليك أو عليك عند حد — تتبع بس، مش بتأثر على الرصيد</p>
+            <div class="debt-totals">
+              <div class="debt-total"><span class="k">ليك عند الناس</span><span class="v pos" id="debtToMe">—</span></div>
+              <div class="debt-total"><span class="k">عليك للناس</span><span class="v neg" id="debtIOwe">—</span></div>
+            </div>
+            <form id="debtForm">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="debtPerson">الشخص</label>
+                  <input type="text" id="debtPerson" placeholder="مثال: أحمد" maxlength="80" required />
+                </div>
+                <div class="field">
+                  <label for="debtAmount">المبلغ (ج.م)</label>
+                  <input type="number" id="debtAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
+                </div>
+                <div class="field">
+                  <label>الاتجاه</label>
+                  <div class="seg" role="group" aria-label="اتجاه الدين">
+                    <button type="button" id="debtDirToMe" aria-pressed="true">ليك عند حد</button>
+                    <button type="button" id="debtDirIOwe" aria-pressed="false">عليك لحد</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="debtDue">ميعاد السداد (اختياري)</label>
+                  <input type="date" id="debtDue" />
+                </div>
+                <div class="field wide">
+                  <label for="debtNote">ملاحظة</label>
+                  <input type="text" id="debtNote" placeholder="مثال: سلفة لحد أول الشهر" maxlength="200" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button class="btn primary" type="submit">إضافة الدين</button>
+              </div>
+            </form>
+            <div id="debtMissing" class="empty" style="display:none">جدول الديون مش متفعل لسه — شغّل ملف supabase-v3-features.sql في Supabase عشان الديون تشتغل</div>
+            <div id="debtList" style="margin-top:.6rem"></div>
+            <details class="debt-settled" id="debtSettledWrap" style="display:none">
+              <summary>السدادات القديمة</summary>
+              <div id="debtSettledList"></div>
+            </details>
+          </div>
           <div class="card">
             <h2>نسخة احتياطية</h2>
-            <p class="sub">صدّر كل بياناتك في ملف واحد أو استرجعها من نسخة قديمة</p>
+            <p class="sub">صدّر كل بياناتك في ملف واحد أو استرجعها من نسخة قديمة — صور الإيصالات مش بتتصدّر مع النسخة</p>
             <div class="backup-row">
               <button class="btn primary" type="button" id="exportBtn">تصدير نسخة احتياطية</button>
               <button class="btn" type="button" id="importBtn">استيراد نسخة</button>
               <input type="file" id="importFile" accept="application/json,.json" hidden />
+            </div>
+          </div>
+          <div class="card">
+            <h2>قفل التطبيق</h2>
+            <p class="sub" id="pinStatus">القفل مش مفعّل</p>
+            <div class="backup-row">
+              <button class="btn" id="pinSetupBtn" type="button">تفعيل القفل</button>
+              <button class="btn" id="pinChangeBtn" type="button" style="display:none">تغيير الرقم</button>
+              <button class="btn danger" id="pinRemoveBtn" type="button" style="display:none">إلغاء القفل</button>
             </div>
           </div>
         </div>
@@ -636,6 +745,25 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 </div>
               </div>
             </form>
+          </div>
+          <div class="card">
+            <h2>تصنيفات مخصصة</h2>
+            <p class="sub">ضيف تصنيف من عندك — هيظهر في المعاملات والميزانية والدايرة والأهداف</p>
+            <div class="form-grid">
+              <div class="field wide">
+                <label for="customCatName">اسم التصنيف</label>
+                <input type="text" id="customCatName" placeholder="مثال: اشتراكات" maxlength="40" />
+              </div>
+              <div class="field wide">
+                <label>اللون</label>
+                <div class="color-sw-row" id="customCatColors"></div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn primary" type="button" id="customCatAdd">إضافة التصنيف</button>
+            </div>
+            <div id="customCatMissing" class="empty" style="display:none">جدول التصنيفات المخصصة مش متفعل لسه — شغّل ملف supabase-v3-features.sql في Supabase عشان التصنيفات تشتغل</div>
+            <div id="customCatList" style="margin-top:.6rem"></div>
           </div>
           <div class="card">
             <h2>ميزانيات <span id="budgetListMonth"></span></h2>
@@ -680,6 +808,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                   <label for="txNote">وصف المعاملة</label>
                   <input type="text" id="txNote" placeholder="مثال: خضار الأسبوع من السوق" maxlength="200" />
                 </div>
+                <div class="field wide">
+                  <label for="txReceipt">صورة إيصال (اختياري)</label>
+                  <div class="receipt-row">
+                    <input type="file" id="txReceipt" accept="image/*" capture="environment" />
+                    <img id="txReceiptPrev" alt="معاينة الإيصال" style="display:none" />
+                    <button type="button" class="btn small ghost" id="txReceiptRemove" style="display:none">إزالة الصورة</button>
+                  </div>
+                </div>
               </div>
               <div class="form-actions">
                 <button class="btn primary" type="submit" id="txSubmit">حفظ المعاملة</button>
@@ -709,9 +845,13 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             </div>
             <div class="tx-list" id="txList"></div>
           </div>
-          <div class="card">
+          <div class="card print-card">
             <h2>كشف الحساب</h2>
             <p class="sub" id="stmtSub"></p>
+            <div class="form-actions stmt-actions" style="margin:0 0 .6rem">
+              <button class="btn small" type="button" id="stmtCsvBtn">⬇️ تصدير CSV</button>
+              <button class="btn small" type="button" id="stmtPrintBtn">🖨️ طباعة</button>
+            </div>
             <div id="stmtWrap"></div>
           </div>
           <div class="card">
@@ -737,6 +877,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 <div class="field">
                   <label for="recDay">يوم الشهر (1–31)</label>
                   <input type="number" id="recDay" min="1" max="31" step="1" inputmode="numeric" placeholder="1" required />
+                </div>
+                <div class="field">
+                  <label for="recRemind">تذكير قبلها بـ</label>
+                  <select id="recRemind">
+                    <option value="1">يوم واحد</option>
+                    <option value="2">يومين</option>
+                    <option value="3">3 أيام</option>
+                  </select>
                 </div>
                 <div class="field wide">
                   <label for="recNote">وصف المعاملة</label>
@@ -841,6 +989,36 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       </div>
     </div>
 
+    <div id="lockOverlay" class="lock-overlay" style="display:none">
+      <div class="lock-box">
+        <div class="lock-ic">🔒</div>
+        <div class="lock-title" id="lockTitle">التطبيق مقفول</div>
+        <div class="lock-sub" id="lockSub">دخل الرقم السري</div>
+        <div class="lock-dots" id="lockDots"><i></i><i></i><i></i><i></i></div>
+        <div class="lock-keys" id="lockKeys">
+          <button type="button" data-k="1">1</button>
+          <button type="button" data-k="2">2</button>
+          <button type="button" data-k="3">3</button>
+          <button type="button" data-k="4">4</button>
+          <button type="button" data-k="5">5</button>
+          <button type="button" data-k="6">6</button>
+          <button type="button" data-k="7">7</button>
+          <button type="button" data-k="8">8</button>
+          <button type="button" data-k="9">9</button>
+          <span class="empty-cell"></span>
+          <button type="button" data-k="0">0</button>
+          <button type="button" data-k="back" class="fn">⌫</button>
+        </div>
+        <div class="lock-hint" id="lockHint" style="display:none">نسيت الرقم؟ امسح بيانات التطبيق من إعدادات المتصفح (مسح بيانات الموقع) — بياناتك هترجع من السيرفر لما تفتح التطبيق تاني وتتصل بالإنترنت.</div>
+        <button class="btn ghost lock-cancel" id="lockCancel" type="button" style="display:none">إلغاء</button>
+      </div>
+    </div>
+
+    <div id="imgViewer" class="img-viewer" style="display:none">
+      <img id="imgViewerImg" alt="صورة الإيصال" />
+      <button class="btn" id="imgViewerClose" type="button">إغلاق</button>
+    </div>
+
     <script>
     (function () {
       'use strict';
@@ -890,7 +1068,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         wallet: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
         briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
         chart: '<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
-        gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>'
+        gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+        tag: '<path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.42 0l8.58-8.58a1 1 0 0 0 0-1.42Z"/><path d="M7 7h.01"/>'
       };
       var EXPENSE_CATS = [
         { name: 'أكل وشرب', color: '#e8833a', icon: 'utensils' },
@@ -910,8 +1089,16 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         { name: 'هدايا', color: '#d6336c', icon: 'gift' },
         { name: 'أخرى', color: '#8a97a5', icon: 'grid' }
       ];
+      /* Built-in expense categories + user custom categories (from state.customCats). */
+      function expenseCats() {
+        var custom = (state.customCats || []).map(function (c) {
+          return { name: c.name, color: c.color || '#0d9488', icon: 'tag' };
+        });
+        return EXPENSE_CATS.concat(custom);
+      }
+      function allCats() { return expenseCats().concat(INCOME_CATS); }
       function catInfo(name) {
-        var all = EXPENSE_CATS.concat(INCOME_CATS);
+        var all = allCats();
         for (var i = 0; i < all.length; i++) if (all[i].name === name) return all[i];
         return { name: name || 'أخرى', color: '#8a97a5', icon: 'grid' };
       }
@@ -927,7 +1114,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function pad(n) { return (n < 10 ? '0' : '') + n; }
       var now = new Date();
       var state = {
-        tx: [], budgets: [], notes: [], recurring: [], targets: [],
+        tx: [], budgets: [], notes: [], recurring: [], targets: [], customCats: [], debts: [], receiptIds: {},
+        debtDir: 'owed_to_me',
         month: now.getFullYear() + '-' + pad(now.getMonth() + 1),
         view: 'overview',
         txType: 'expense',
@@ -1057,10 +1245,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          detected with plain GET (no tombstones), so deletions propagate
          local -> remote via the outbox only. */
       var DB_NAME = 'note-db';
-      var DB_VERSION = 1;
-      var TABLES = ['transactions', 'budgets', 'notes', 'targets', 'recurring'];
+      var DB_VERSION = 2;
+      var TABLES = ['transactions', 'budgets', 'notes', 'targets', 'recurring', 'custom_categories', 'debts'];
       /* Real Supabase columns — PostgREST rejects unknown columns. */
-      var HAS_CREATED_AT = { transactions: true, notes: true, targets: true, recurring: true };
+      var HAS_CREATED_AT = { transactions: true, notes: true, targets: true, recurring: true, custom_categories: true, debts: true };
       var HAS_UPDATED_AT = { budgets: true, notes: true };
       var LWW_TABLES = { budgets: true, notes: true }; /* last-write-wins by updated_at on pull */
 
@@ -1081,6 +1269,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               if (!db.objectStoreNames.contains(t)) db.createObjectStore(t, { keyPath: 'id' });
             });
             if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
+            if (!db.objectStoreNames.contains('receipts')) db.createObjectStore('receipts', { keyPath: 'id' });
           };
           req.onsuccess = function () { resolve(req.result); };
           req.onerror = function () { reject(req.error || new Error('تعذر فتح قاعدة البيانات المحلية')); };
@@ -1183,18 +1372,30 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }
         return localRow;
       }
+      /* Pull one table; a missing table (SQL not applied yet) is remembered
+         so the UI can hint at it, and must not sink the other tables. */
+      function pullTable(table, query) {
+        return api(query).then(function (rows) {
+          delete state.tablesMissing[table];
+          return rows || [];
+        }).catch(function (err) {
+          if (err && (err.status === 404 || err.code === '42P01' || err.code === 'PGRST205')) state.tablesMissing[table] = true;
+          return [];
+        });
+      }
       function pullAll() {
-        return Promise.all([
-          api('transactions?select=*&order=trans_date.desc,created_at.desc'),
-          api('budgets?select=*'),
-          api('notes?select=*&order=updated_at.desc'),
-          api('recurring?select=*&order=day_of_month.asc'),
-          api('targets?select=*')
-        ]).then(function (res) {
-          var jobs = [];
-          TABLES.forEach(function (table, i) {
-            var remote = res[i] || [];
-            jobs.push(idbGetAll(table).then(function (locals) {
+        var queries = {
+          transactions: 'transactions?select=*&order=trans_date.desc,created_at.desc',
+          budgets: 'budgets?select=*',
+          notes: 'notes?select=*&order=updated_at.desc',
+          recurring: 'recurring?select=*&order=day_of_month.asc',
+          targets: 'targets?select=*',
+          custom_categories: 'custom_categories?select=*',
+          debts: 'debts?select=*'
+        };
+        return Promise.all(TABLES.map(function (table) {
+          return pullTable(table, queries[table]).then(function (remote) {
+            return idbGetAll(table).then(function (locals) {
               var byId = {};
               locals.forEach(function (r) { byId[String(r.id)] = r; });
               var puts = [];
@@ -1203,10 +1404,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 if (winner === rr) puts.push(idbPut(table, rr));
               });
               return Promise.all(puts);
-            }));
+            });
           });
-          return Promise.all(jobs);
-        });
+        }));
       }
       /* Push outbox ops IN ORDER (seq). A failed op stops the chain so
          later ops keep their order for the next attempt. */
@@ -1319,20 +1519,33 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''));
         });
         state.recurring.sort(function (a, b) { return num(a.day_of_month) - num(b.day_of_month); });
+        state.customCats.sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ar'); });
+        state.debts.sort(function (a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
+      }
+      /* Receipt photos live only on this device (never synced): which tx ids have one. */
+      function loadReceiptIds() {
+        return idbGetAll('receipts').then(function (recs) {
+          state.receiptIds = {};
+          (recs || []).forEach(function (r) { state.receiptIds[String(r.id)] = true; });
+        }).catch(function () { state.receiptIds = {}; });
       }
       function readLocalIntoState() {
         return Promise.all(TABLES.map(function (t) { return idbGetAll(t).catch(function () { return []; }); }))
           .then(function (res) {
-            state.tx = res[0] || [];
-            state.budgets = res[1] || [];
-            state.notes = res[2] || [];
-            state.recurring = res[3] || [];
-            state.targets = res[4] || [];
+            var byTable = {};
+            TABLES.forEach(function (t, i) { byTable[t] = res[i] || []; });
+            state.tx = byTable.transactions;
+            state.budgets = byTable.budgets;
+            state.notes = byTable.notes;
+            state.recurring = byTable.recurring;
+            state.targets = byTable.targets;
+            state.customCats = byTable.custom_categories;
+            state.debts = byTable.debts;
             sortState();
           });
       }
       function localIsEmpty() {
-        return !state.tx.length && !state.budgets.length && !state.notes.length && !state.targets.length && !state.recurring.length;
+        return !state.tx.length && !state.budgets.length && !state.notes.length && !state.targets.length && !state.recurring.length && !state.customCats.length && !state.debts.length;
       }
       function showOfflineFirstRunBox() {
         setConn('bad', 'تعذر الاتصال بقاعدة البيانات');
@@ -1344,7 +1557,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function loadAll(skipRec) {
         $('connError').className = 'conn-error';
         $('connFix').style.display = 'none';
-        return readLocalIntoState().then(function () {
+        return readLocalIntoState().then(function () { return loadReceiptIds(); }).then(function () {
           state.loaded = true;
           renderAll();
           updateSyncBadge();
@@ -1358,6 +1571,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             return runRecurring().then(function (fired) {
               if (fired) return loadAll(true);
               renderAll();
+              checkRemindersOnOpen();
             });
           });
         }).catch(function () {
@@ -1402,15 +1616,20 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('rtaMonth').textContent = monthLabel(state.month);
         $('budgetListMonth').textContent = monthLabel(state.month);
         $('budgetMonthLabel').value = monthLabel(state.month);
+        refreshCategorySelects();
         renderSummary();
         renderDonut();
         renderTopLists();
         renderAge();
         renderReport();
+        renderReminders();
+        renderDebts();
+        renderPinSettings();
         renderTags();
         renderGlobalResults();
         renderBars();
         renderBudgets();
+        renderCustomCats();
         renderTxList();
         renderStatement();
         renderNotes();
@@ -1798,7 +2017,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
 
       function renderBudgets() {
         $('targetMissing').style.display = state.tablesMissing.targets ? '' : 'none';
-        $('budgetList').innerHTML = EXPENSE_CATS.map(function (c) { return budgetRowHTML(c, true); }).join('');
+        $('budgetList').innerHTML = expenseCats().map(function (c) { return budgetRowHTML(c, true); }).join('');
         $('budgetList').querySelectorAll('[data-bedit]').forEach(function (el) {
           el.addEventListener('click', function () { startEditBudget(el.getAttribute('data-bedit')); });
         });
@@ -1823,12 +2042,16 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           '<div class="t2">' + esc(t.category) + ' • ' + esc(fmtDate(t.trans_date)) + '</div></div>' +
           '<span class="amt" style="color:' + (isExp ? 'var(--red)' : 'var(--green)') + '">' + (isExp ? '−' : '+') + ' ' + esc(money(num(t.amount))) + '</span>' +
           '<span class="row-actions">' +
+          (state.receiptIds[String(t.id)] ? '<button type="button" class="icon-btn" data-treceipt="' + esc(t.id) + '" title="عرض صورة الإيصال">📎</button>' : '') +
           '<button type="button" class="icon-btn" data-tnote="' + esc(t.id) + '" title="اربط ملاحظة">📝</button>' +
           '<button type="button" class="icon-btn" data-tedit="' + esc(t.id) + '">تعديل</button>' +
           '<button type="button" class="icon-btn del" data-tdel="' + esc(t.id) + '">حذف</button>' +
           '</span></div>';
       }
       function bindTxActions(container) {
+        container.querySelectorAll('[data-treceipt]').forEach(function (el) {
+          el.addEventListener('click', function () { openReceiptViewer(el.getAttribute('data-treceipt')); });
+        });
         container.querySelectorAll('[data-tnote]').forEach(function (el) {
           el.addEventListener('click', function () { linkNoteToTx(el.getAttribute('data-tnote')); });
         });
@@ -1849,7 +2072,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var present = {};
         state.tx.forEach(function (t) { present[t.category] = true; });
         var opts = '<option value="all">كل التصنيفات</option>';
-        EXPENSE_CATS.concat(INCOME_CATS).forEach(function (c) {
+        allCats().forEach(function (c) {
           if (present[c.name]) { opts += '<option value="' + esc(c.name) + '">' + esc(c.name) + '</option>'; delete present[c.name]; }
         });
         Object.keys(present).forEach(function (c) { opts += '<option value="' + esc(c) + '">' + esc(c) + '</option>'; });
@@ -1872,48 +2095,81 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         bindTxActions($('txList'));
       }
 
-      function renderStatement() {
-        var wrap = $('stmtWrap');
-        if (!wrap) return;
-        var ym = state.month;
+      /* Pure statement math (shared by the on-screen statement and the CSV export):
+         opening balance + one row per transaction with a running balance. */
+      function computeStatement(ym, txs) {
         var firstDay = ym + '-01';
-        var opening = state.tx.reduce(function (s, t) {
+        var opening = txs.reduce(function (s, t) {
           if (String(t.trans_date || '') < firstDay) {
             return s + (t.type === 'income' ? num(t.amount) : -num(t.amount));
           }
           return s;
         }, 0);
-        var list = monthTx(ym).slice().sort(function (a, b) {
+        var list = txs.filter(function (t) { return String(t.trans_date || '').slice(0, 7) === ym; }).slice().sort(function (a, b) {
           var d = String(a.trans_date || '').localeCompare(String(b.trans_date || ''));
           if (d) return d;
           return String(a.created_at || '').localeCompare(String(b.created_at || ''));
         });
-        var inc = sumType(list, 'income');
-        var exp = sumType(list, 'expense');
         var bal = opening;
-        $('stmtSub').textContent = 'كشف حساب ' + monthLabel(ym) + ' — ' + nf.format(list.length) + ' حركة';
+        var rows = list.map(function (t) {
+          var isExp = t.type === 'expense';
+          bal += isExp ? -num(t.amount) : num(t.amount);
+          return { date: String(t.trans_date || '').slice(0, 10), category: t.category, note: t.note || '', amount: num(t.amount), type: t.type, balance: bal };
+        });
+        return { opening: opening, rows: rows, inc: sumType(list, 'income'), exp: sumType(list, 'expense'), closing: bal };
+      }
+      function csvCell(v) {
+        var s = String(v == null ? '' : v);
+        return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }
+      function statementCSVText(ym, txs) {
+        var st = computeStatement(ym, txs);
+        var lines = ['\uFEFF' + ['التاريخ', 'التصنيف', 'الوصف', 'المبلغ (ج.م)', 'الرصيد بعد الحركة (ج.م)'].map(csvCell).join(',')];
+        lines.push(['', 'الرصيد الافتتاحي', '', '', st.opening].map(csvCell).join(','));
+        st.rows.forEach(function (r) {
+          lines.push([r.date, r.category, r.note, r.type === 'expense' ? -r.amount : r.amount, r.balance].map(csvCell).join(','));
+        });
+        lines.push(['', 'الرصيد الختامي', '', '', st.closing].map(csvCell).join(','));
+        return lines.join('\r\n');
+      }
+      function exportStatementCSV() {
+        var text = statementCSVText(state.month, state.tx);
+        var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'note-statement-' + state.month + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+        toast('اتصدّر كشف الحساب CSV');
+      }
+      function renderStatement() {
+        var wrap = $('stmtWrap');
+        if (!wrap) return;
+        var ym = state.month;
+        var st = computeStatement(ym, state.tx);
+        $('stmtSub').textContent = 'كشف حساب ' + monthLabel(ym) + ' — ' + nf.format(st.rows.length) + ' حركة';
         var html = '<div class="stmt-open"><span>الرصيد الافتتاحي</span>' +
-          '<span class="num ' + (opening < 0 ? 'neg' : '') + '">' + esc(money(opening)) + '</span></div>';
-        if (!list.length) {
+          '<span class="num ' + (st.opening < 0 ? 'neg' : '') + '">' + esc(money(st.opening)) + '</span></div>';
+        if (!st.rows.length) {
           html += '<div class="empty">مفيش معاملات في ' + esc(monthLabel(ym)) + '</div>';
         } else {
           html += '<div class="stmt-head"><span>التاريخ</span><span>البيان</span><span>المبلغ</span><span>الرصيد بعد الحركة</span></div>';
-          list.forEach(function (t) {
-            var isExp = t.type === 'expense';
-            bal += isExp ? -num(t.amount) : num(t.amount);
+          st.rows.forEach(function (r) {
+            var isExp = r.type === 'expense';
             html += '<div class="stmt-row">' +
-              '<span class="d">' + esc(fmtDateShort(t.trans_date)) + '</span>' +
-              '<span class="desc">' + catBadge(t.category, 28, 16) +
-              '<span class="dt"><span class="cname">' + esc(t.category) + '</span>' +
-              '<span class="note">' + esc(t.note || '—') + '</span></span></span>' +
-              '<span class="amt ' + (isExp ? 'neg' : 'pos') + '">' + (isExp ? '−' : '+') + ' ' + esc(money(num(t.amount))) + '</span>' +
-              '<span class="num" data-l="الرصيد بعد الحركة: ">' + esc(money(bal)) + '</span></div>';
+              '<span class="d">' + esc(fmtDateShort(r.date)) + '</span>' +
+              '<span class="desc">' + catBadge(r.category, 28, 16) +
+              '<span class="dt"><span class="cname">' + esc(r.category) + '</span>' +
+              '<span class="note">' + esc(r.note || '—') + '</span></span></span>' +
+              '<span class="amt ' + (isExp ? 'neg' : 'pos') + '">' + (isExp ? '−' : '+') + ' ' + esc(money(r.amount)) + '</span>' +
+              '<span class="num" data-l="الرصيد بعد الحركة: ">' + esc(money(r.balance)) + '</span></div>';
           });
         }
         html += '<div class="stmt-foot">' +
-          '<div class="fr"><span>دخل الشهر</span><span class="pos">' + esc(money(inc)) + '</span></div>' +
-          '<div class="fr"><span>مصاريف الشهر</span><span class="neg">' + esc(money(exp)) + '</span></div>' +
-          '<div class="fr total"><span>الرصيد الختامي</span><span class="' + (bal < 0 ? 'neg' : '') + '">' + esc(money(bal)) + '</span></div></div>';
+          '<div class="fr"><span>دخل الشهر</span><span class="pos">' + esc(money(st.inc)) + '</span></div>' +
+          '<div class="fr"><span>مصاريف الشهر</span><span class="neg">' + esc(money(st.exp)) + '</span></div>' +
+          '<div class="fr total"><span>الرصيد الختامي</span><span class="' + (st.closing < 0 ? 'neg' : '') + '">' + esc(money(st.closing)) + '</span></div></div>';
         wrap.innerHTML = html;
       }
 
@@ -1964,7 +2220,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         state.txType = type;
         $('segExpense').setAttribute('aria-pressed', type === 'expense' ? 'true' : 'false');
         $('segIncome').setAttribute('aria-pressed', type === 'income' ? 'true' : 'false');
-        fillSelect($('txCategory'), type === 'expense' ? EXPENSE_CATS : INCOME_CATS, keepCat);
+        fillSelect($('txCategory'), type === 'expense' ? expenseCats() : INCOME_CATS, keepCat);
       }
       function switchView(view) {
         state.view = view;
@@ -1991,6 +2247,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('txAmount').value = num(t.amount);
         $('txDate').value = String(t.trans_date || '').slice(0, 10);
         $('txNote').value = t.note || '';
+        clearReceiptInput();
+        idbGet('receipts', t.id).then(function (rec) {
+          if (rec && rec.data) { pendingReceipt = rec.data; showReceiptPreview(rec.data); }
+        }).catch(function () {});
         $('txFormTitle').textContent = 'تعديل معاملة';
         $('txSubmit').textContent = 'حفظ التعديل';
         $('txCancel').style.display = '';
@@ -2001,6 +2261,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('txForm').reset();
         $('txDate').value = todayStr();
         setTxType('expense', false);
+        clearReceiptInput();
         $('txFormTitle').textContent = 'إضافة معاملة';
         $('txSubmit').textContent = 'حفظ المعاملة';
         $('txCancel').style.display = 'none';
@@ -2122,10 +2383,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function doDelete() {
         var p = state.pendingDelete;
         if (!p) return;
-        var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : p.kind === 'rec' ? 'recurring' : 'notes';
+        var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : p.kind === 'rec' ? 'recurring' : p.kind === 'customCat' ? 'custom_categories' : p.kind === 'debt' ? 'debts' : 'notes';
         $('modalBack').className = 'modal-back';
         state.pendingDelete = null;
-        dbDelete(table, p.id).then(function () {
+        if (p.kind === 'tx') { idbDelete('receipts', p.id).catch(function () {}); delete state.receiptIds[p.id]; }
+        var delReq = dbDelete(table, p.id);
+        if (p.kind === 'customCat') {
+          var cc = state.customCats.filter(function (x) { return String(x.id) === String(p.id); })[0];
+          var tgt = cc ? targetFor(cc.name) : null;
+          if (tgt) delReq = delReq.then(function () { return dbDelete('targets', tgt.id); });
+        }
+        delReq.then(function () {
           if (p.kind === 'tx' && String(state.editTxId) === String(p.id)) resetTxForm();
           if (p.kind === 'note' && String(state.editNoteId) === String(p.id)) resetNoteForm();
           if (p.kind === 'budget') resetBudgetForm();
@@ -2153,10 +2421,13 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var req = state.editTxId
           ? dbUpdate('transactions', state.editTxId, body)
           : dbInsert('transactions', body);
-        req.then(function () {
-          toast(state.editTxId ? 'اتعدلت المعاملة واتحفظت' : 'اتضافت المعاملة واتحفظت');
-          resetTxForm();
-          return loadAll();
+        req.then(function (res) {
+          var savedId = (res && res[0] && res[0].id) || state.editTxId;
+          return savePendingReceipt(savedId).then(function () {
+            toast(state.editTxId ? 'اتعدلت المعاملة واتحفظت' : 'اتضافت المعاملة واتحفظت');
+            resetTxForm();
+            return loadAll();
+          });
         }).catch(function (err) { toast('الحفظ فشل: ' + err.message, true); })
           .then(function () { busy($('txSubmit'), false); });
       });
@@ -2227,7 +2498,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         state.recType = type;
         $('recSegExpense').setAttribute('aria-pressed', type === 'expense' ? 'true' : 'false');
         $('recSegIncome').setAttribute('aria-pressed', type === 'income' ? 'true' : 'false');
-        fillSelect($('recCategory'), type === 'expense' ? EXPENSE_CATS : INCOME_CATS, false);
+        fillSelect($('recCategory'), type === 'expense' ? expenseCats() : INCOME_CATS, false);
       }
       function renderRecurring() {
         var list = $('recList');
@@ -2275,6 +2546,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('recCategory').value = r.category;
         $('recAmount').value = num(r.amount);
         $('recDay').value = num(r.day_of_month);
+        $('recRemind').value = String(r.remind_days == null ? 1 : num(r.remind_days));
         $('recNote').value = r.note || '';
         $('recSubmit').textContent = 'حفظ التعديل';
         $('recCancel').style.display = '';
@@ -2294,7 +2566,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var spentPrev = spentByCat(prev);
         var jobs = [];
         var total = 0;
-        EXPENSE_CATS.forEach(function (c) {
+        expenseCats().forEach(function (c) {
           var bPrev = budgetFor(c.name, prev);
           if (!bPrev) return;
           var rem = num(bPrev.amount) - (spentPrev[c.name] || 0);
@@ -2317,9 +2589,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       /* ---------- Backup: export / import ---------- */
       function exportBackup() {
         var data = {
-          app: 'NOTE', version: 2, exported_at: new Date().toISOString(),
+          app: 'NOTE', version: 3, exported_at: new Date().toISOString(),
           transactions: state.tx, budgets: state.budgets, notes: state.notes,
-          targets: state.targets, recurring: state.recurring
+          targets: state.targets, recurring: state.recurring,
+          custom_categories: state.customCats, debts: state.debts
         };
         var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
         var a = document.createElement('a');
@@ -2341,7 +2614,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             { key: 'budgets', table: 'budgets', label: 'ميزانية' },
             { key: 'notes', table: 'notes', label: 'ملاحظة' },
             { key: 'targets', table: 'targets', label: 'هدف' },
-            { key: 'recurring', table: 'recurring', label: 'قاعدة متكررة' }
+            { key: 'recurring', table: 'recurring', label: 'قاعدة متكررة' },
+            { key: 'custom_categories', table: 'custom_categories', label: 'تصنيف مخصص' },
+            { key: 'debts', table: 'debts', label: 'دين' }
           ];
           var counts = {}, failed = [];
           var chain = Promise.resolve();
@@ -2362,6 +2637,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             if (counts.notes) parts.push(counts.notes + ' ملاحظة');
             if (counts.targets) parts.push(counts.targets + ' هدف');
             if (counts.recurring) parts.push(counts.recurring + ' قاعدة متكررة');
+            if (counts.custom_categories) parts.push(counts.custom_categories + ' تصنيف مخصص');
+            if (counts.debts) parts.push(counts.debts + ' دين');
             toast(parts.length ? 'تم الاستيراد: ' + parts.join('، ') : 'مفيش بيانات جديدة في الملف');
             if (failed.length) toast('متقدرش تستورد: ' + failed.join('، ') + ' — شغّل ملف SQL الأول', true);
             return loadAll();
@@ -2459,6 +2736,413 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
       }
 
+      /* ================= Custom categories ================= */
+      var CUSTOM_COLORS = ['#0d9488', '#e8833a', '#3a7bd5', '#8e44ad', '#d6455b', '#2e9e6b'];
+      var customCatColor = CUSTOM_COLORS[0];
+      function refreshCategorySelects() {
+        fillSelect($('budgetCategory'), expenseCats(), true);
+        fillSelect($('txCategory'), state.txType === 'expense' ? expenseCats() : INCOME_CATS, true);
+        fillSelect($('recCategory'), state.recType === 'expense' ? expenseCats() : INCOME_CATS, true);
+      }
+      function renderCustomCats() {
+        var sw = $('customCatColors');
+        if (sw) {
+          sw.innerHTML = CUSTOM_COLORS.map(function (c) {
+            return '<button type="button" class="color-sw' + (c === customCatColor ? ' sel' : '') + '" data-color="' + c + '" style="background:' + c + '" aria-label="لون ' + c + '"></button>';
+          }).join('');
+          sw.querySelectorAll('[data-color]').forEach(function (el) {
+            el.addEventListener('click', function () {
+              customCatColor = el.getAttribute('data-color');
+              renderCustomCats();
+            });
+          });
+        }
+        var list = $('customCatList');
+        if (!list) return;
+        $('customCatMissing').style.display = state.tablesMissing.custom_categories ? '' : 'none';
+        if (!state.customCats.length) {
+          list.innerHTML = '<div class="empty">مفيش تصنيفات مخصصة لسه — اكتب الاسم واختار اللون ودوس إضافة</div>';
+          return;
+        }
+        list.innerHTML = state.customCats.map(function (c) {
+          return '<div class="tx">' + catBadge(c.name, 44, 24) +
+            '<div class="main"><div class="t1">' + esc(c.name) + '</div>' +
+            '<div class="t2">تصنيف مخصص</div></div>' +
+            '<span class="row-actions">' +
+            '<button type="button" class="icon-btn del" data-ccdel="' + esc(c.id) + '">حذف</button>' +
+            '</span></div>';
+        }).join('');
+        list.querySelectorAll('[data-ccdel]').forEach(function (el) {
+          el.addEventListener('click', function () { deleteCustomCat(el.getAttribute('data-ccdel')); });
+        });
+      }
+      function addCustomCat() {
+        var name = $('customCatName').value.trim();
+        if (!name) { toast('اكتب اسم التصنيف الأول', true); return; }
+        if (allCats().some(function (c) { return c.name === name; })) { toast('في تصنيف بنفس الاسم ده أصلاً', true); return; }
+        dbInsert('custom_categories', { name: name, color: customCatColor }).then(function () {
+          $('customCatName').value = '';
+          toast('اتضاف التصنيف «' + name + '»');
+          return loadAll();
+        }).catch(function (err) { toast('إضافة التصنيف فشلت: ' + err.message, true); });
+      }
+      function deleteCustomCat(id) {
+        var c = state.customCats.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!c) return;
+        var used = state.tx.some(function (t) { return t.category === c.name; }) ||
+          state.budgets.some(function (b) { return b.category === c.name; }) ||
+          state.recurring.some(function (r) { return r.category === c.name; });
+        if (used) { toast('مينفعش تحذف «' + c.name + '» — مستخدم في معاملات أو ميزانيات أو قواعد متكررة', true); return; }
+        askDelete('customCat', id, 'تصنيف مخصص «' + c.name + '»');
+      }
+
+      /* ================= Reminders for recurring transactions ================= */
+      function daysInMonthOf(y, m) { return new Date(y, m, 0).getDate(); } /* m is 1-based */
+      /* Next occurrence of a recurring rule relative to `today` (a Date).
+         Returns { daysUntil, overdue, alreadyRun, dueDate } or null. */
+      function remindInfo(r, today) {
+        var day = num(r.day_of_month);
+        if (!(day >= 1 && day <= 31)) return null;
+        var t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+        var y = t.getFullYear(), m = t.getMonth();
+        var curYm = y + '-' + pad(m + 1);
+        var thisDue = new Date(y, m, Math.min(day, daysInMonthOf(y, m + 1)));
+        if (thisDue >= t) {
+          return { daysUntil: Math.round((thisDue - t) / 86400000), overdue: false, alreadyRun: r.last_run === curYm, dueDate: thisDue };
+        }
+        if (r.last_run === curYm) {
+          var nm = m + 1, ny = y;
+          if (nm > 11) { nm = 0; ny++; }
+          var nextDue = new Date(ny, nm, Math.min(day, daysInMonthOf(ny, nm + 1)));
+          return { daysUntil: Math.round((nextDue - t) / 86400000), overdue: false, alreadyRun: false, dueDate: nextDue };
+        }
+        return { daysUntil: Math.round((thisDue - t) / 86400000), overdue: true, alreadyRun: false, dueDate: thisDue };
+      }
+      function remindWindow(r) { return r.remind_days == null ? 1 : num(r.remind_days); }
+      function renderReminders() {
+        var wrap = $('remindList');
+        if (!wrap) return;
+        var today = new Date();
+        var items = [];
+        state.recurring.forEach(function (r) {
+          if (r.active === false) return;
+          var info = remindInfo(r, today);
+          if (!info || info.alreadyRun) return;
+          if (info.overdue || (info.daysUntil >= 0 && info.daysUntil <= remindWindow(r))) items.push({ r: r, info: info });
+        });
+        items.sort(function (a, b) { return a.info.daysUntil - b.info.daysUntil; });
+        if (!items.length) {
+          wrap.innerHTML = '<div class="empty">مفيش معاملات متكررة مستحقة قريب — التذكيرات هتظهر هنا قبل موعدها</div>';
+          return;
+        }
+        wrap.innerHTML = items.map(function (x) {
+          var r = x.r, info = x.info;
+          var when = info.overdue ? 'متأخرة من يوم ' + nf.format(num(r.day_of_month))
+            : info.daysUntil === 0 ? 'مستحقة النهاردة'
+            : info.daysUntil === 1 ? 'مستحقة بكرة'
+            : 'مستحقة بعد ' + nf.format(info.daysUntil) + ' أيام — يوم ' + nf.format(num(r.day_of_month));
+          return '<div class="tx">' + catBadge(r.category, 44, 24) +
+            '<div class="main"><div class="t1">' + esc(r.note || r.category) + '</div>' +
+            '<div class="t2">' + esc(when) + '</div></div>' +
+            '<span class="amt" style="color:' + (r.type === 'expense' ? 'var(--red)' : 'var(--green)') + '">' + (r.type === 'expense' ? '−' : '+') + ' ' + esc(money(num(r.amount))) + '</span>' +
+            '<span class="row-actions"><button type="button" class="btn small primary" data-rem-pay="' + esc(r.id) + '">تم الدفع</button></span></div>';
+        }).join('');
+        wrap.querySelectorAll('[data-rem-pay]').forEach(function (el) {
+          el.addEventListener('click', function () { payRecurringNow(el.getAttribute('data-rem-pay')); });
+        });
+      }
+      function payRecurringNow(id) {
+        var r = state.recurring.filter(function (x) { return String(x.id) === String(id); })[0];
+        if (!r) return Promise.resolve();
+        var d = new Date();
+        var curYm = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+        return dbInsert('transactions', { type: r.type, amount: num(r.amount), category: r.category, note: r.note || '', trans_date: todayStr() })
+          .then(function () { return dbUpdate('recurring', r.id, { last_run: curYm }); })
+          .then(function () { toast('اتسجلت «' + (r.note || r.category) + '» كمدفوعة'); return loadAll(); })
+          .catch(function (err) { toast('التسجيل فشل: ' + err.message, true); });
+      }
+      /* One toast on app open when something is due today/tomorrow (or overdue). */
+      function checkRemindersOnOpen() {
+        var today = new Date();
+        var due = state.recurring.filter(function (r) {
+          if (r.active === false) return false;
+          var info = remindInfo(r, today);
+          if (!info || info.alreadyRun) return false;
+          return info.overdue || (info.daysUntil >= 0 && info.daysUntil <= Math.max(remindWindow(r), 1));
+        });
+        if (!due.length) return;
+        var urgent = due.filter(function (r) { var i = remindInfo(r, today); return i.daysUntil === 0 || i.overdue; });
+        toast(urgent.length
+          ? 'تذكير: ' + urgent.length + ' معاملة متكررة مستحقة النهاردة — شوف التذكيرات في نظرة عامة'
+          : 'تذكير: ' + due.length + ' معاملة متكررة مستحقة قريب — شوف التذكيرات في نظرة عامة');
+      }
+
+      /* ================= Debts / loans (memo tracker — never touches the balance) ================= */
+      function setDebtDir(dir) {
+        state.debtDir = dir;
+        $('debtDirToMe').setAttribute('aria-pressed', dir === 'owed_to_me' ? 'true' : 'false');
+        $('debtDirIOwe').setAttribute('aria-pressed', dir === 'i_owe' ? 'true' : 'false');
+      }
+      function renderDebts() {
+        var list = $('debtList');
+        if (!list) return;
+        $('debtMissing').style.display = state.tablesMissing.debts ? '' : 'none';
+        var open = state.debts.filter(function (d) { return !d.settled; });
+        var settled = state.debts.filter(function (d) { return d.settled; });
+        var toMe = open.filter(function (d) { return d.direction === 'owed_to_me'; }).reduce(function (s, d) { return s + num(d.amount); }, 0);
+        var iOwe = open.filter(function (d) { return d.direction === 'i_owe'; }).reduce(function (s, d) { return s + num(d.amount); }, 0);
+        $('debtToMe').textContent = money(toMe);
+        $('debtIOwe').textContent = money(iOwe);
+        var today = todayStr();
+        function debtRow(d) {
+          var overdue = !d.settled && d.due_date && String(d.due_date) < today;
+          var first = String(d.person || '?').trim().charAt(0) || '?';
+          return '<div class="tx">' +
+            '<div class="avatar" style="background:' + (d.direction === 'owed_to_me' ? 'var(--green)' : 'var(--red)') + '">' + esc(first) + '</div>' +
+            '<div class="main"><div class="t1">' + esc(d.person) + ' — ' + esc(money(num(d.amount))) + '</div>' +
+            '<div class="t2">' + (d.direction === 'owed_to_me' ? 'ليك عند ' : 'عليك لـ ') + esc(d.person) +
+            (d.due_date ? ' • مستحق ' + esc(fmtDateShort(d.due_date)) : '') +
+            (overdue ? ' • <span style="color:var(--red);font-weight:700">متأخر</span>' : '') +
+            (d.note ? ' • ' + esc(d.note) : '') + '</div></div>' +
+            '<span class="row-actions">' +
+            (d.settled ? '' : '<button type="button" class="btn small primary" data-debt-settle="' + esc(d.id) + '">تم السداد</button>') +
+            '<button type="button" class="icon-btn del" data-debt-del="' + esc(d.id) + '">حذف</button>' +
+            '</span></div>';
+        }
+        list.innerHTML = open.length ? open.map(debtRow).join('') : '<div class="empty">مفيش ديون مفتوحة — ضيف أول دين من فوق</div>';
+        var wrap = $('debtSettledWrap');
+        if (settled.length) {
+          wrap.style.display = '';
+          $('debtSettledList').innerHTML = settled.map(debtRow).join('');
+        } else {
+          wrap.style.display = 'none';
+          $('debtSettledList').innerHTML = '';
+        }
+        document.querySelectorAll('#debtList [data-debt-settle], #debtSettledList [data-debt-settle]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var d = state.debts.filter(function (x) { return String(x.id) === el.getAttribute('data-debt-settle'); })[0];
+            if (!d) return;
+            dbUpdate('debts', d.id, { settled: true }).then(function () { toast('اتسدد دين «' + d.person + '»'); return loadAll(); })
+              .catch(function (err) { toast('السداد فشل: ' + err.message, true); });
+          });
+        });
+        document.querySelectorAll('#debtList [data-debt-del], #debtSettledList [data-debt-del]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var d = state.debts.filter(function (x) { return String(x.id) === el.getAttribute('data-debt-del'); })[0];
+            askDelete('debt', el.getAttribute('data-debt-del'), 'دين «' + (d ? d.person : '') + '» بمبلغ ' + (d ? money(num(d.amount)) : ''));
+          });
+        });
+      }
+
+      /* ================= Receipt photos (device-local only, never synced) ================= */
+      var pendingReceipt = null; /* data URL selected in the form, not saved yet */
+      var pendingReceiptRemoved = false;
+      function showReceiptPreview(dataUrl) {
+        var img = $('txReceiptPrev');
+        img.src = dataUrl;
+        img.style.display = '';
+        $('txReceiptRemove').style.display = '';
+      }
+      function clearReceiptInput() {
+        pendingReceipt = null;
+        pendingReceiptRemoved = false;
+        var inp = $('txReceipt');
+        if (inp) inp.value = '';
+        var img = $('txReceiptPrev');
+        if (img) { img.src = ''; img.style.display = 'none'; }
+        var btn = $('txReceiptRemove');
+        if (btn) btn.style.display = 'none';
+      }
+      function compressReceiptImage(file) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onerror = function () { reject(new Error('تعذر قراءة الصورة')); };
+          reader.onload = function () {
+            var img = new Image();
+            img.onerror = function () { reject(new Error('الصورة مش صالحة')); };
+            img.onload = function () {
+              var max = 800, w = img.naturalWidth, h = img.naturalHeight;
+              var scale = Math.min(1, max / Math.max(w, h));
+              var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+              var cv = document.createElement('canvas');
+              cv.width = cw; cv.height = ch;
+              cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
+              resolve(cv.toDataURL('image/jpeg', 0.7));
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+      function savePendingReceipt(txId) {
+        if (!txId) return Promise.resolve();
+        if (pendingReceiptRemoved) {
+          pendingReceiptRemoved = false;
+          pendingReceipt = null;
+          delete state.receiptIds[txId];
+          return idbDelete('receipts', txId).catch(function () {});
+        }
+        if (!pendingReceipt) return Promise.resolve();
+        var data = pendingReceipt;
+        pendingReceipt = null;
+        return idbPut('receipts', { id: txId, data: data }).then(function () {
+          state.receiptIds[txId] = true;
+        }).catch(function () {});
+      }
+      function openReceiptViewer(txId) {
+        idbGet('receipts', txId).then(function (rec) {
+          if (!rec || !rec.data) { toast('الصورة مش موجودة على الجهاز ده', true); return; }
+          $('imgViewerImg').src = rec.data;
+          $('imgViewer').style.display = '';
+        }).catch(function () { toast('تعذر فتح الصورة', true); });
+      }
+
+      /* ================= App lock (PIN, device-local only) ================= */
+      var PIN_KEY = 'note-pin-v1';
+      var pinMode = null, pinStep = 0, pinFirst = '', pinEntry = '', pinWrong = 0;
+      function pinStored() {
+        try {
+          var v = JSON.parse(localStorage.getItem(PIN_KEY) || 'null');
+          return v && v.salt && v.hash ? v : null;
+        } catch (e) { return null; }
+      }
+      function sha256hex(str) {
+        if (!window.crypto || !crypto.subtle || !window.TextEncoder) return Promise.reject(new Error('المتصفح مش بيدعم التشفير الآمن'));
+        return crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)).then(function (buf) {
+          var a = new Uint8Array(buf), s = '';
+          for (var i = 0; i < a.length; i++) s += ('0' + a[i].toString(16)).slice(-2);
+          return s;
+        });
+      }
+      function pinNewSalt() {
+        var a = new Uint8Array(16);
+        crypto.getRandomValues(a);
+        var s = '';
+        for (var i = 0; i < a.length; i++) s += ('0' + a[i].toString(16)).slice(-2);
+        return s;
+      }
+      function pinCheck(pin) {
+        var st = pinStored();
+        if (!st) return Promise.resolve(false);
+        return sha256hex(st.salt + ':' + pin).then(function (h) { return h === st.hash; });
+      }
+      function pinSave(pin) {
+        var salt = pinNewSalt();
+        return sha256hex(salt + ':' + pin).then(function (h) {
+          localStorage.setItem(PIN_KEY, JSON.stringify({ salt: salt, hash: h }));
+        });
+      }
+      function pinLockTexts() {
+        if (pinMode === 'verify') return { title: 'التطبيق مقفول', sub: 'دخل الرقم السري' };
+        if (pinMode === 'setup') return pinStep === 0
+          ? { title: 'تفعيل القفل', sub: 'اختار رقم سري من 4 أرقام' }
+          : { title: 'تفعيل القفل', sub: 'أكد الرقم السري مرة تانية' };
+        if (pinMode === 'change') return pinStep === 0
+          ? { title: 'تغيير الرقم', sub: 'دخل الرقم الحالي الأول' }
+          : pinStep === 1
+          ? { title: 'تغيير الرقم', sub: 'اختار الرقم الجديد' }
+          : { title: 'تغيير الرقم', sub: 'أكد الرقم الجديد' };
+        return { title: 'إلغاء القفل', sub: 'دخل الرقم الحالي عشان نلغي القفل' };
+      }
+      function showPin(mode) {
+        pinMode = mode; pinStep = 0; pinFirst = ''; pinEntry = ''; pinWrong = 0;
+        var t = pinLockTexts();
+        $('lockTitle').textContent = t.title;
+        $('lockSub').textContent = t.sub;
+        $('lockHint').style.display = 'none';
+        $('lockCancel').style.display = mode === 'verify' ? 'none' : '';
+        $('lockOverlay').style.display = '';
+        updatePinDots();
+      }
+      function hidePin() { $('lockOverlay').style.display = 'none'; pinMode = null; }
+      function updatePinDots() {
+        var dots = $('lockDots').querySelectorAll('i');
+        for (var i = 0; i < dots.length; i++) dots[i].className = i < pinEntry.length ? 'on' : '';
+      }
+      function pinShake() {
+        var box = $('lockOverlay').querySelector('.lock-box');
+        if (!box) return;
+        box.classList.remove('shake');
+        void box.offsetWidth;
+        box.classList.add('shake');
+      }
+      function pinPress(d) {
+        if (!pinMode || pinEntry.length >= 4) return;
+        pinEntry += d;
+        updatePinDots();
+        if (pinEntry.length === 4) {
+          var e = pinEntry;
+          pinEntry = '';
+          setTimeout(function () { pinSubmit(e); }, 120);
+        }
+      }
+      function pinBack() {
+        if (pinEntry.length) { pinEntry = pinEntry.slice(0, -1); updatePinDots(); }
+      }
+      function pinSubmit(entry) {
+        if (pinMode === 'verify' || pinMode === 'remove' || (pinMode === 'change' && pinStep === 0)) {
+          pinCheck(entry).then(function (ok) {
+            if (!ok) {
+              pinWrong++;
+              pinShake();
+              updatePinDots();
+              toast('الرقم غلط — حاول تاني', true);
+              if (pinWrong >= 3) $('lockHint').style.display = '';
+              return;
+            }
+            if (pinMode === 'verify') { hidePin(); toast('اتفتح التطبيق'); return; }
+            if (pinMode === 'remove') {
+              localStorage.removeItem(PIN_KEY);
+              hidePin(); renderPinSettings(); toast('اتلغى القفل');
+              return;
+            }
+            pinStep = 1; pinWrong = 0;
+            var t = pinLockTexts();
+            $('lockTitle').textContent = t.title;
+            $('lockSub').textContent = t.sub;
+            updatePinDots();
+          }).catch(function (err) { toast(err.message, true); });
+          return;
+        }
+        if (pinMode === 'setup' || (pinMode === 'change' && pinStep >= 1)) {
+          var needConfirmStep = pinMode === 'setup' ? 1 : 2;
+          if (pinStep < needConfirmStep) {
+            pinFirst = entry;
+            pinStep++;
+            var t2 = pinLockTexts();
+            $('lockTitle').textContent = t2.title;
+            $('lockSub').textContent = t2.sub;
+            updatePinDots();
+            return;
+          }
+          if (entry !== pinFirst) {
+            pinShake();
+            toast('الرقمين مش متطابقين — حاول تاني', true);
+            pinStep = pinMode === 'setup' ? 0 : 1;
+            pinFirst = '';
+            var t3 = pinLockTexts();
+            $('lockTitle').textContent = t3.title;
+            $('lockSub').textContent = t3.sub;
+            updatePinDots();
+            return;
+          }
+          pinSave(entry).then(function () {
+            hidePin();
+            renderPinSettings();
+            toast(pinMode === 'setup' ? 'اتفعّل قفل التطبيق' : 'اتغير الرقم السري');
+          }).catch(function (err) { toast(err.message, true); });
+        }
+      }
+      function renderPinSettings() {
+        var on = !!pinStored();
+        $('pinStatus').textContent = on
+          ? 'القفل شغال — التطبيق هيطلب الرقم السري كل مرة يتفتح.'
+          : 'القفل مش مفعّل — فعّله عشان تحمي بياناتك لو حد مسك موبايلك.';
+        $('pinSetupBtn').style.display = on ? 'none' : '';
+        $('pinChangeBtn').style.display = on ? '' : 'none';
+        $('pinRemoveBtn').style.display = on ? '' : 'none';
+      }
+
       /* ================= Events ================= */
       document.querySelectorAll('.tabs button').forEach(function (b) {
         b.addEventListener('click', function () { switchView(b.getAttribute('data-view')); });
@@ -2504,6 +3188,59 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         renderGlobalResults();
       }, 250));
       $('rolloverBtn').addEventListener('click', rollover);
+      $('stmtCsvBtn').addEventListener('click', exportStatementCSV);
+      $('stmtPrintBtn').addEventListener('click', function () { window.print(); });
+      $('customCatAdd').addEventListener('click', addCustomCat);
+      $('customCatName').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); addCustomCat(); } });
+      $('debtDirToMe').addEventListener('click', function () { setDebtDir('owed_to_me'); });
+      $('debtDirIOwe').addEventListener('click', function () { setDebtDir('i_owe'); });
+      $('debtForm').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var person = $('debtPerson').value.trim();
+        var amount = num($('debtAmount').value);
+        if (!person) { toast('اكتب اسم الشخص الأول', true); return; }
+        if (!(amount > 0)) { toast('اكتب مبلغ صحيح أكبر من صفر', true); return; }
+        var body = {
+          person: person, amount: amount, direction: state.debtDir,
+          note: $('debtNote').value.trim(), due_date: $('debtDue').value || null, settled: false
+        };
+        busy($('debtForm').querySelector('[type="submit"]'), true);
+        dbInsert('debts', body).then(function () {
+          toast('اتضاف الدين');
+          $('debtForm').reset();
+          setDebtDir('owed_to_me');
+          return loadAll();
+        }).catch(function (err) { toast('إضافة الدين فشلت: ' + err.message, true); })
+          .then(function () { busy($('debtForm').querySelector('[type="submit"]'), false); });
+      });
+      $('pinSetupBtn').addEventListener('click', function () { showPin('setup'); });
+      $('pinChangeBtn').addEventListener('click', function () { showPin('change'); });
+      $('pinRemoveBtn').addEventListener('click', function () { showPin('remove'); });
+      $('lockKeys').addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-k]');
+        if (!b) return;
+        var k = b.getAttribute('data-k');
+        if (k === 'back') pinBack();
+        else pinPress(k);
+      });
+      $('lockCancel').addEventListener('click', hidePin);
+      $('txReceipt').addEventListener('change', function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        compressReceiptImage(f).then(function (dataUrl) {
+          pendingReceipt = dataUrl;
+          pendingReceiptRemoved = false;
+          showReceiptPreview(dataUrl);
+        }).catch(function (err) { toast(err.message, true); this.value = ''; }.bind(this));
+      });
+      $('txReceiptRemove').addEventListener('click', function () {
+        clearReceiptInput();
+        pendingReceiptRemoved = true;
+      });
+      $('imgViewerClose').addEventListener('click', function () { $('imgViewer').style.display = 'none'; $('imgViewerImg').src = ''; });
+      $('imgViewer').addEventListener('click', function (ev) {
+        if (ev.target === this) { this.style.display = 'none'; $('imgViewerImg').src = ''; }
+      });
       $('exportBtn').addEventListener('click', exportBackup);
       $('importBtn').addEventListener('click', function () { $('importFile').click(); });
       $('importFile').addEventListener('change', function () {
@@ -2519,7 +3256,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var day = parseInt($('recDay').value, 10);
         if (!(amount > 0)) { toast('اكتب مبلغ صحيح أكبر من صفر', true); return; }
         if (!(day >= 1 && day <= 31)) { toast('يوم الشهر لازم يكون من 1 لـ 31', true); return; }
-        var body = { type: state.recType, amount: amount, category: $('recCategory').value, day_of_month: day, note: $('recNote').value.trim() };
+        var body = { type: state.recType, amount: amount, category: $('recCategory').value, day_of_month: day, remind_days: parseInt($('recRemind').value, 10) || 1, note: $('recNote').value.trim() };
         busy($('recSubmit'), true);
         var req = state.editRecId ? dbUpdate('recurring', state.editRecId, body) : dbInsert('recurring', body);
         req.then(function () {
@@ -2552,12 +3289,13 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       })();
       syncMonthPicker();
       $('txDate').value = todayStr();
-      fillSelect($('budgetCategory'), EXPENSE_CATS, false);
+      fillSelect($('budgetCategory'), expenseCats(), false);
       setTxType('expense', false);
       setRecType('expense');
       initCalc();
       renderAll();
       loadAll();
+      if (pinStored()) showPin('verify');
     })();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
