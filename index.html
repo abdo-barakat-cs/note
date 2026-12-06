@@ -5021,15 +5021,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function syncMonthPicker() {
         clampMonthToData();
+        /* Always rebuild from the data BEFORE setting the values: a newly
+           saved old-year row (e.g. a 2019 transaction) must extend the
+           year list even while the user is viewing the current month —
+           rebuilding only when the current year is missing left 2019
+           saved but unreachable. Setting the values after the rebuild
+           keeps the picker on state.month (rebuild alone resets the
+           select to its first option). */
+        rebuildYearOptions();
         var p = state.month.split('-');
         $('monthSel').value = String(+p[1]);
         $('yearSel').value = p[0];
-        if ($('yearSel').value !== p[0]) {
-          /* The year option is missing (data arrived after the picker
-             was built): rebuild from the data and try again. */
-          rebuildYearOptions();
-          $('yearSel').value = p[0];
-        }
       }
       function onMonthPicker() {
         var y = +$('yearSel').value, m = +$('monthSel').value;
