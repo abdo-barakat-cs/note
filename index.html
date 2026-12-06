@@ -469,6 +469,13 @@
       .lock-keys .empty-cell { min-height: 3.6rem; }
       .lock-hint { margin-top: 1rem; font-size: .85rem; opacity: .85; line-height: 1.5; }
       .lock-cancel { margin-top: 1rem; background: transparent; border-color: rgba(255,255,255,.4); color: #fff; }
+      .auth-box { text-align: right; width: min(92vw, 360px); }
+      .auth-box .field { margin-top: .8rem; }
+      .auth-box .field label { display: block; font-size: .88rem; opacity: .85; margin-bottom: .3rem; }
+      .auth-links { margin-top: 1rem; font-size: .9rem; display: flex; flex-direction: column; gap: .5rem; }
+      .auth-links button { background: none; border: 0; color: #7dd3c8; cursor: pointer; font: inherit; padding: 0; text-align: right; }
+      .auth-err { margin-top: .8rem; color: #fda4af; font-size: .9rem; min-height: 1.2em; }
+      .auth-banner { background: #134e4a; color: #fff; border-radius: 12px; padding: .7rem 1rem; margin: .8rem 0; display: flex; gap: .8rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
       .img-viewer {
         position: fixed; inset: 0; z-index: 90; background: rgba(5, 15, 14, .92);
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem;
@@ -476,7 +483,7 @@
       .img-viewer img { max-width: 100%; max-height: 80vh; border-radius: 12px; }
       @media print {
         body { padding-bottom: 0; background: #fff; }
-        .topbar, .tabs, .toast, .modal-back, #lockOverlay, #imgViewer, .conn-error { display: none !important; }
+        .topbar, .tabs, .toast, .modal-back, #lockOverlay, #imgViewer, .conn-error, #authOverlay, #authBanner { display: none !important; }
         #view-overview, #view-budget, #view-notes, #view-calc { display: none !important; }
         #view-tx .card:not(.print-card) { display: none !important; }
         .stmt-actions { display: none !important; }
@@ -555,6 +562,7 @@
           <span class="spacer"></span>
           <span class="sync-badge" id="syncBadge" style="display:none">⏳ في تغييرات لسه مرفعتش — هتترفع لما النت يرجع</span>
           <button class="btn on-navy" id="quickAddBtn" type="button">+ إضافة معاملة</button>
+          <button class="btn on-navy" id="accountBtn" type="button">تسجيل دخول</button>
         </div>
       </header>
 
@@ -570,6 +578,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         <div class="form-actions">
           <button class="btn primary" id="retryBtn" type="button">إعادة المحاولة</button>
         </div>
+      </div>
+
+      <div class="auth-banner" id="authBanner" style="display:none">
+        <span>انت مش مسجل دخول — بياناتك محفوظة على الجهاز بس ومش هتتزامن مع السحابة.</span>
+        <button class="btn primary" id="authBannerLogin" type="button">تسجيل دخول</button>
       </div>
 
       <nav class="tabs" role="tablist" aria-label="أقسام التطبيق">
@@ -811,9 +824,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 <div class="field wide">
                   <label for="txReceipt">صورة إيصال (اختياري)</label>
                   <div class="receipt-row">
-                    <input type="file" id="txReceipt" accept="image/*" capture="environment" />
+                    <input type="file" id="txReceipt" accept="image/*" />
                     <img id="txReceiptPrev" alt="معاينة الإيصال" style="display:none" />
                     <button type="button" class="btn small ghost" id="txReceiptRemove" style="display:none">إزالة الصورة</button>
+                    <div id="txReceiptOcr" class="ocr-status" style="display:none;flex-basis:100%;font-size:.85rem;color:#8a97a5"></div>
                   </div>
                 </div>
               </div>
@@ -1014,6 +1028,34 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       </div>
     </div>
 
+    <div id="authOverlay" class="lock-overlay" style="display:none">
+      <div class="auth-box">
+        <div class="lock-ic">💰</div>
+        <div class="lock-title" id="authTitle">تسجيل دخول</div>
+        <div class="lock-sub" id="authSub">سجّل دخول عشان بياناتك تتزامن على كل أجهزتك.</div>
+        <div id="authAccountInfo" style="display:none;margin-top:.8rem;font-size:.95rem"></div>
+        <div class="field" id="authEmailField">
+          <label for="authEmail">الإيميل</label>
+          <input type="email" id="authEmail" dir="ltr" placeholder="name@example.com" autocomplete="email" />
+        </div>
+        <div class="field" id="authPassField">
+          <label for="authPass">كلمة السر</label>
+          <input type="password" id="authPass" dir="ltr" placeholder="٦ حروف على الأقل" autocomplete="current-password" />
+        </div>
+        <div class="auth-err" id="authError"></div>
+        <div class="form-actions" style="margin-top:.6rem">
+          <button class="btn primary" id="authSubmit" type="button" style="flex:1">دخول</button>
+          <button class="btn ghost lock-cancel" id="authClose" type="button" style="display:none">إلغاء</button>
+        </div>
+        <div class="auth-links">
+          <button type="button" id="authToSignup">إنشاء حساب جديد</button>
+          <button type="button" id="authToLogin" style="display:none">عندي حساب — تسجيل دخول</button>
+          <button type="button" id="authToForgot">نسيت كلمة السر؟</button>
+          <button type="button" id="authLogout" style="display:none">تسجيل خروج</button>
+        </div>
+      </div>
+    </div>
+
     <div id="imgViewer" class="img-viewer" style="display:none">
       <img id="imgViewerImg" alt="صورة الإيصال" />
       <button class="btn" id="imgViewerClose" type="button">إغلاق</button>
@@ -1029,28 +1071,297 @@ grant select, insert, update, delete on public.notes to anon;</pre>
 
       function api(path, opts) {
         opts = opts || {};
-        var headers = {
-          'apikey': SB_KEY,
-          'Authorization': 'Bearer ' + SB_KEY,
-          'Content-Type': 'application/json'
-        };
-        if (opts.prefer) headers['Prefer'] = opts.prefer;
-        return fetch(SB_URL + '/rest/v1/' + path, {
-          method: opts.method || 'GET',
+        /* The user's own login token when signed in (PostgREST then runs as
+           `authenticated` and RLS only returns their rows); the public key
+           when logged out (RLS then returns nothing). */
+        return ensureAuth().then(function (tok) {
+          var headers = {
+            'apikey': SB_KEY,
+            'Authorization': 'Bearer ' + (tok || SB_KEY),
+            'Content-Type': 'application/json'
+          };
+          if (opts.prefer) headers['Prefer'] = opts.prefer;
+          /* Timeout so a hung request can never wedge the sync queue forever:
+             a timed-out request fails like any other and gets retried. */
+          var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+          var timer = null;
+          if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 20000);
+          var fetchOpts = {
+            method: opts.method || 'GET',
+            headers: headers,
+            body: opts.body ? JSON.stringify(opts.body) : undefined
+          };
+          if (ctrl) fetchOpts.signal = ctrl.signal;
+          return fetch(SB_URL + '/rest/v1/' + path, fetchOpts).then(function (r) {
+            if (timer) clearTimeout(timer);
+            return r.text().then(function (t) {
+              var data = null;
+              try { data = t ? JSON.parse(t) : null; } catch (e) { data = null; }
+              if (!r.ok) {
+                var err = new Error((data && data.message) || ('خطأ ' + r.status));
+                err.code = data && data.code;
+                err.status = r.status;
+                throw err;
+              }
+              return data;
+            });
+          }).catch(function (err) {
+            if (timer) clearTimeout(timer);
+            throw err;
+          });
+        });
+      }
+
+      /* ================= Auth (multi-user) =================
+         Supabase Auth over plain REST (no extra library, the app stays a
+         single file). The access token is sent as the Bearer token, so
+         PostgREST runs as `authenticated` and RLS only ever returns the
+         signed-in user's own rows. The app stays offline-first: without a
+         session it still shows local data (with a login banner); only a
+         fresh device with no local data shows the login screen. */
+      var AUTH_KEY = 'note-session-v1';
+      var OWNER_KEY = 'note-owner-v1';
+      function getSession() {
+        try { var s = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); return (s && s.access_token) ? s : null; } catch (e) { return null; }
+      }
+      function saveSession(s) {
+        if (!s) return;
+        try {
+          localStorage.setItem(AUTH_KEY, JSON.stringify({
+            access_token: s.access_token,
+            refresh_token: s.refresh_token || '',
+            expires_at: Date.now() + ((s.expires_in || 3600) * 1000),
+            user: s.user ? { id: s.user.id, email: s.user.email || '' } : null
+          }));
+        } catch (e) {}
+      }
+      function clearSession() { try { localStorage.removeItem(AUTH_KEY); } catch (e) {} }
+      function currentUserId() { var s = getSession(); return (s && s.user && s.user.id) ? s.user.id : null; }
+      function getOwner() { try { return localStorage.getItem(OWNER_KEY) || ''; } catch (e) { return ''; } }
+      function setOwner(id) { try { localStorage.setItem(OWNER_KEY, id || ''); } catch (e) {} }
+      function authFetch(path, body) {
+        var headers = { 'apikey': SB_KEY, 'Content-Type': 'application/json' };
+        var s = getSession();
+        if (s && s.access_token) headers['Authorization'] = 'Bearer ' + s.access_token;
+        return fetch(SB_URL + '/auth/v1/' + path, {
+          method: 'POST',
           headers: headers,
-          body: opts.body ? JSON.stringify(opts.body) : undefined
+          body: body ? JSON.stringify(body) : undefined
         }).then(function (r) {
           return r.text().then(function (t) {
             var data = null;
             try { data = t ? JSON.parse(t) : null; } catch (e) { data = null; }
             if (!r.ok) {
-              var err = new Error((data && data.message) || ('خطأ ' + r.status));
-              err.code = data && data.code;
+              var msg = (data && (data.msg || data.message || data.error_description)) || ('خطأ ' + r.status);
+              var err = new Error(msg);
               err.status = r.status;
+              err.code = data && (data.error_code || data.error);
               throw err;
             }
             return data;
           });
+        });
+      }
+      function authSignUp(email, password) { return authFetch('signup', { email: email, password: password }); }
+      function authSignIn(email, password) { return authFetch('token?grant_type=password', { email: email, password: password }); }
+      function authRecover(email) { return authFetch('recover', { email: email }); }
+      function authUpdatePassword(newPassword) {
+        var s = getSession();
+        var headers = { 'apikey': SB_KEY, 'Content-Type': 'application/json' };
+        if (s && s.access_token) headers['Authorization'] = 'Bearer ' + s.access_token;
+        return fetch(SB_URL + '/auth/v1/user', { method: 'PUT', headers: headers, body: JSON.stringify({ password: newPassword }) })
+          .then(function (r) {
+            return r.text().then(function (t) {
+              var data = null;
+              try { data = t ? JSON.parse(t) : null; } catch (e) { data = null; }
+              if (!r.ok) { var err = new Error((data && (data.msg || data.message)) || ('خطأ ' + r.status)); err.status = r.status; throw err; }
+              return data;
+            });
+          });
+      }
+      function authRefresh() {
+        var s = getSession();
+        if (!s || !s.refresh_token) return Promise.reject(new Error('لا توجد جلسة'));
+        return authFetch('token?grant_type=refresh_token', { refresh_token: s.refresh_token })
+          .then(function (data) { saveSession(data); return data; });
+      }
+      var _refreshPromise = null;
+      function ensureAuth() {
+        var s = getSession();
+        if (!s) return Promise.resolve(null);
+        if (s.expires_at && s.expires_at > Date.now() + 60000) return Promise.resolve(s.access_token);
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(null);
+        if (!_refreshPromise) {
+          _refreshPromise = authRefresh().then(function (data) { return data.access_token; })
+            .catch(function (err) {
+              if (err && (err.status === 400 || err.status === 401)) clearSession();
+              return null;
+            })
+            .then(function (tok) { _refreshPromise = null; return tok; });
+        }
+        return _refreshPromise;
+      }
+      /* Stamp the owner's id on a row (write time + push time). Rows made
+         while logged out get stamped at push time, once logged in. */
+      function stampUserId(row) {
+        var uid = currentUserId();
+        if (uid) row.user_id = uid;
+        return row;
+      }
+      function wipeLocalAndReload() {
+        _dbPromise = null;
+        try { localStorage.removeItem(DEAD_KEY); } catch (e) {}
+        try {
+          var del = indexedDB.deleteDatabase(DB_NAME);
+          del.onsuccess = del.onerror = del.onblocked = function () { location.reload(); };
+        } catch (e) { location.reload(); }
+        setTimeout(function () { location.reload(); }, 2000);
+      }
+      function doLogout() {
+        var s = getSession();
+        if (s && s.access_token) {
+          fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + s.access_token } }).catch(function () {});
+        }
+        clearSession();
+        wipeLocalAndReload();
+      }
+      /* Confirmation / password-reset links land back here with a hash:
+         #access_token=...&refresh_token=...&type=signup|recovery */
+      function handleAuthHash() {
+        try {
+          var h = String(location.hash || '');
+          if (!h || h.indexOf('access_token=') === -1) return false;
+          var parts = h.replace(/^#/, '').split('&'), kv = {};
+          parts.forEach(function (p) { var i = p.indexOf('='); if (i > 0) kv[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); });
+          if (!kv.access_token) return false;
+          var payload = null;
+          try {
+            var seg = kv.access_token.split('.')[1] || '';
+            var b64 = seg.replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4) b64 += '=';
+            payload = JSON.parse(atob(b64));
+          } catch (e) { payload = null; }
+          saveSession({ access_token: kv.access_token, refresh_token: kv.refresh_token || '', expires_in: parseInt(kv.expires_in, 10) || 3600, user: payload ? { id: payload.sub, email: payload.email || '' } : null });
+          if (history && history.replaceState) history.replaceState(null, '', location.pathname + location.search);
+          return kv.type === 'recovery' ? 'reset' : 'login';
+        } catch (e) { return false; }
+      }
+
+      /* ---------- Auth UI ---------- */
+      var authMode = 'login';
+      var authDismissible = false;
+      function authFriendlyError(err) {
+        var m = String((err && err.message) || '');
+        if (/email not confirmed/i.test(m)) return 'الإيميل لسه متأكدش — دور على إيميل التأكيد اللي بعتتهولك ودوس على اللينك، وبعدين سجّل دخول.';
+        if (/invalid login credentials/i.test(m)) return 'الإيميل أو كلمة السر غلط — اتأكد وحاول تاني.';
+        if (/already registered/i.test(m)) return 'الإيميل ده متسجل قبل كده — سجّل دخول بيه بدل ما تعمل حساب جديد.';
+        if (/password/i.test(m) && /short|least|6/i.test(m)) return 'كلمة السر لازم تبقى ٦ حروف على الأقل.';
+        return m || 'حصل خطأ — حاول تاني.';
+      }
+      function showAuth(mode) {
+        authMode = mode || 'login';
+        var s = getSession();
+        $('authTitle').textContent = authMode === 'signup' ? 'إنشاء حساب' : authMode === 'forgot' ? 'نسيت كلمة السر' : authMode === 'reset' ? 'كلمة سر جديدة' : authMode === 'account' ? 'حسابي' : 'تسجيل دخول';
+        $('authSub').textContent = authMode === 'signup' ? 'حساب واحد لكل شخص — بياناتك هتبقى لوحدك ومحدش يشوفها.' : authMode === 'forgot' ? 'هنبعت لك لينك على إيميلك تعمل بيه كلمة سر جديدة.' : authMode === 'reset' ? 'اكتب كلمة سر جديدة لحسابك.' : authMode === 'account' ? '' : 'سجّل دخول عشان بياناتك تتزامن على كل أجهزتك.';
+        $('authEmailField').style.display = (authMode === 'reset' || authMode === 'account') ? 'none' : '';
+        $('authPassField').style.display = (authMode === 'account' || authMode === 'forgot') ? 'none' : '';
+        $('authPass').placeholder = authMode === 'reset' ? 'كلمة السر الجديدة (٦ حروف على الأقل)' : '٦ حروف على الأقل';
+        $('authPass').value = '';
+        $('authAccountInfo').style.display = authMode === 'account' ? '' : 'none';
+        if (authMode === 'account' && s && s.user) $('authAccountInfo').textContent = 'مسجل دخول باسم: ' + (s.user.email || '');
+        $('authSubmit').textContent = authMode === 'signup' ? 'إنشاء الحساب' : authMode === 'forgot' ? 'ابعت اللينك' : authMode === 'reset' ? 'حفظ كلمة السر' : authMode === 'account' ? 'تمام' : 'دخول';
+        $('authToSignup').style.display = authMode === 'login' ? '' : 'none';
+        $('authToLogin').style.display = (authMode === 'signup' || authMode === 'forgot') ? '' : 'none';
+        $('authToForgot').style.display = authMode === 'login' ? '' : 'none';
+        $('authLogout').style.display = authMode === 'account' ? '' : 'none';
+        $('authClose').style.display = (authDismissible || authMode === 'account') ? '' : 'none';
+        $('authError').textContent = '';
+        $('authOverlay').style.display = '';
+      }
+      function hideAuth() { $('authOverlay').style.display = 'none'; }
+      function showAuthBanner() { $('authBanner').style.display = ''; }
+      function hideAuthBanner() { $('authBanner').style.display = 'none'; }
+      function updateAccountChip() {
+        var s = getSession();
+        var b = $('accountBtn');
+        if (!b) return;
+        b.textContent = (s && s.user && s.user.email) ? s.user.email : 'تسجيل دخول';
+      }
+      function submitAuth() {
+        var email = ($('authEmail').value || '').trim();
+        var pass = $('authPass').value || '';
+        var errEl = $('authError');
+        errEl.textContent = '';
+        if (authMode === 'account') { hideAuth(); return; }
+        if (authMode === 'forgot') {
+          if (!email || email.indexOf('@') === -1) { errEl.textContent = 'اكتب إيميل صحيح.'; return; }
+          busy($('authSubmit'), true);
+          authRecover(email).then(function () {
+            toast('بعتنا لينك إعادة التعيين على إيميلك — دوس عليه واعمل كلمة سر جديدة.');
+            showAuth('login');
+          }).catch(function (err) { errEl.textContent = authFriendlyError(err); })
+            .then(function () { busy($('authSubmit'), false); });
+          return;
+        }
+        if (authMode === 'reset') {
+          if (pass.length < 6) { errEl.textContent = 'كلمة السر لازم تبقى ٦ حروف على الأقل.'; return; }
+          busy($('authSubmit'), true);
+          authUpdatePassword(pass).then(function () {
+            toast('اتغيرت كلمة السر — سجّل دخول بيها.');
+            showAuth('login');
+          }).catch(function (err) { errEl.textContent = authFriendlyError(err); })
+            .then(function () { busy($('authSubmit'), false); });
+          return;
+        }
+        if (!email || email.indexOf('@') === -1) { errEl.textContent = 'اكتب إيميل صحيح.'; return; }
+        if (pass.length < 6) { errEl.textContent = 'كلمة السر لازم تبقى ٦ حروف على الأقل.'; return; }
+        busy($('authSubmit'), true);
+        var p = authMode === 'signup' ? authSignUp(email, pass) : authSignIn(email, pass);
+        p.then(function (data) {
+          if (data && data.access_token) {
+            saveSession(data);
+            if (data.user && data.user.id) setOwner(data.user.id);
+            afterLogin();
+          } else {
+            /* Signed up but email confirmation is on: no session yet. */
+            toast('اتعمل الحساب — بعتنا لينك تأكيد على إيميلك، دوس عليه وبعدين سجّل دخول.');
+            showAuth('login');
+          }
+        }).catch(function (err) { errEl.textContent = authFriendlyError(err); })
+          .then(function () { busy($('authSubmit'), false); });
+      }
+      function afterLogin() {
+        var uid = currentUserId();
+        var owner = getOwner();
+        hideAuth();
+        hideAuthBanner();
+        updateAccountChip();
+        if (owner && uid && owner !== uid) { wipeLocalAndReload(); return; }
+        if (uid) setOwner(uid);
+        toast('أهلاً بيك — بياناتك هتتزامن دلوقتي.');
+        loadAll();
+      }
+      function gateAuth() {
+        var hashResult = handleAuthHash();
+        var s = getSession();
+        updateAccountChip();
+        if (hashResult === 'reset') { authDismissible = true; showAuth('reset'); return Promise.resolve(false); }
+        if (s && s.user && s.user.id) {
+          var owner = getOwner();
+          if (owner && owner !== s.user.id) { wipeLocalAndReload(); return Promise.resolve(false); }
+          if (!owner) setOwner(s.user.id);
+          hideAuthBanner();
+          return Promise.resolve(true);
+        }
+        return readLocalIntoState().then(function () {
+          if (localIsEmpty()) {
+            authDismissible = false;
+            showAuth('login');
+            return false;
+          }
+          authDismissible = true;
+          showAuthBanner();
+          return true;
         });
       }
 
@@ -1331,11 +1642,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
 
       /* ---------- Sync badge + outbox ---------- */
       var pendingOutbox = 0;
+      var lastWriteAt = 0; /* last local write, so the "uploaded ✓" toast only fires for stale queues, not every save */
       function updateSyncBadge() {
         var badge = $('syncBadge');
         return idbCount('outbox').then(function (n) {
           pendingOutbox = n;
-          if (badge) badge.style.display = n > 0 ? '' : 'none';
+          if (badge) {
+            badge.style.display = n > 0 ? '' : 'none';
+            badge.textContent = '⏳ ' + n + (n === 1 ? ' تغيير لسه مرفعش — هيترفع لما النت يرجع' : ' تغييرات لسه مرفعتش — هتترفع لما النت يرجع');
+          }
           return n;
         }).catch(function () {
           if (badge) badge.style.display = pendingOutbox > 0 ? '' : 'none';
@@ -1343,6 +1658,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
       }
       function queueOutbox(op) {
+        lastWriteAt = Date.now();
         return idbPut('outbox', op).then(function () {
           pendingOutbox++;
           updateSyncBadge();
@@ -1408,8 +1724,25 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           });
         }));
       }
+      /* Ops the server rejects for good (HTTP 4xx — e.g. a column the
+         server does not know) can never succeed on retry, so they are parked
+         aside in localStorage instead of blocking every later op forever.
+         The row itself stays in the local store, so the app keeps showing it.
+         Auth/token errors (401/403) and rate limits are never parked. */
+      var DEAD_KEY = 'note-dead-ops-v1';
+      function readDeadOps() {
+        try { var v = JSON.parse(localStorage.getItem(DEAD_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+      }
+      function parkDeadOp(entry, err) {
+        var list = readDeadOps();
+        list.push({ table: entry.table, op: entry.op, id: entry.id, row: entry.row || null, ts: nowISO(), error: (err && (err.message || ('HTTP ' + err.status))) || 'خطأ' });
+        if (list.length > 20) list = list.slice(-20);
+        try { localStorage.setItem(DEAD_KEY, JSON.stringify(list)); } catch (e) {}
+        toast('تغيير في «' + entry.table + '» ما اترفعش بسبب خطأ من السيرفر — اتركن على جنب وباقي البيانات هتكمل رفع عادي', true);
+      }
       /* Push outbox ops IN ORDER (seq). A failed op stops the chain so
-         later ops keep their order for the next attempt. */
+         later ops keep their order for the next attempt — except ops the
+         server rejects for good (4xx), which are parked aside (see above). */
       function pushOutbox() {
         return idbGetAll('outbox').then(function (ops) {
           ops.sort(function (a, b) { return a.seq - b.seq; });
@@ -1420,9 +1753,16 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               if (entry.op === 'delete') {
                 req = api(entry.table + '?id=eq.' + encodeURIComponent(entry.id), { method: 'DELETE' });
               } else {
+                if (entry.row) stampUserId(entry.row);
                 req = api(entry.table + '?on_conflict=id', { method: 'POST', body: [entry.row], prefer: 'resolution=merge-duplicates,return=representation' });
               }
-              return req.then(function () { return idbDelete('outbox', entry.seq); });
+              return req.then(function () { return idbDelete('outbox', entry.seq); })
+                .catch(function (err) {
+                  if (err && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 403 && err.status !== 408 && err.status !== 429) {
+                    return idbDelete('outbox', entry.seq).then(function () { parkDeadOp(entry, err); });
+                  }
+                  throw err;
+                });
             });
           });
           return chain;
@@ -1431,11 +1771,21 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function syncNow() {
         if (_syncPromise) return _syncPromise;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
+        /* No account, no cloud sync — local data stays local until login. */
+        if (!getSession()) return Promise.resolve(false);
+        var hadPending = pendingOutbox;
         _syncPromise = pushOutbox()
           .then(function () { return pullAll(); })
           .then(function () { return readLocalIntoState(); })
           .then(function () { return updateSyncBadge(); })
-          .then(function (n) { if (n > 0) syncSoon(); return true; })
+          .then(function (n) {
+            /* Confirmation the user asked for: a queue that sat pending
+               (e.g. written offline) just drained — but not the routine
+               drain right after a fresh save, which already toasts. */
+            if (hadPending > 0 && n === 0 && Date.now() - lastWriteAt > 5000) toast('تم رفع كل البيانات ✓');
+            if (n > 0) syncSoon();
+            return true;
+          })
           .catch(function () { scheduleSyncRetry(); updateSyncBadge(); return false; })
           .then(function (ok) { _syncPromise = null; return ok; });
         return _syncPromise;
@@ -1446,6 +1796,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var row = copyRow(body);
         if (!row.id) row.id = newId();
         stampRow(table, row);
+        stampUserId(row);
         return idbPut(table, row).then(function () {
           return queueOutbox({ op: 'upsert', table: table, id: row.id, row: row, ts: nowISO() });
         }).then(function () { syncSoon(); return [row]; });
@@ -1455,6 +1806,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           var row = local || { id: id };
           Object.keys(body || {}).forEach(function (k) { row[k] = body[k]; });
           if (HAS_UPDATED_AT[table] && !body.updated_at) row.updated_at = nowISO();
+          stampUserId(row);
           return idbPut(table, row).then(function () {
             return queueOutbox({ op: 'upsert', table: table, id: row.id, row: row, ts: nowISO() });
           }).then(function () { syncSoon(); return [row]; });
@@ -1473,6 +1825,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             var row = copyRow(body);
             if (!row.id) row.id = newId();
             stampRow(table, row);
+            stampUserId(row);
             saved.push(row);
             return idbPut(table, row).then(function () {
               return queueOutbox({ op: 'upsert', table: table, id: row.id, row: row, ts: nowISO() });
@@ -1566,6 +1919,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return readLocalIntoState().then(function () {
             renderAll();
             updateSyncBadge();
+            var dead = readDeadOps();
+            if (dead.length) toast('في ' + dead.length + ' تغييرات متعلقة ما اترفعتش بسبب خطأ — كلمني وأنا أشوفها', true);
             if (!synced && localIsEmpty()) { showOfflineFirstRunBox(); return; }
             if (skipRec) return;
             return runRecurring().then(function (fired) {
@@ -2946,6 +3301,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function clearReceiptInput() {
         pendingReceipt = null;
         pendingReceiptRemoved = false;
+        ocrStatus('', false);
         var inp = $('txReceipt');
         if (inp) inp.value = '';
         var img = $('txReceiptPrev');
@@ -2953,7 +3309,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var btn = $('txReceiptRemove');
         if (btn) btn.style.display = 'none';
       }
-      function compressReceiptImage(file) {
+      function compressReceiptImage(file, maxSize) {
         return new Promise(function (resolve, reject) {
           var reader = new FileReader();
           reader.onerror = function () { reject(new Error('تعذر قراءة الصورة')); };
@@ -2961,7 +3317,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             var img = new Image();
             img.onerror = function () { reject(new Error('الصورة مش صالحة')); };
             img.onload = function () {
-              var max = 800, w = img.naturalWidth, h = img.naturalHeight;
+              var max = maxSize || 800, w = img.naturalWidth, h = img.naturalHeight;
               var scale = Math.min(1, max / Math.max(w, h));
               var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
               var cv = document.createElement('canvas');
@@ -2988,6 +3344,93 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         return idbPut('receipts', { id: txId, data: data }).then(function () {
           state.receiptIds[txId] = true;
         }).catch(function () {});
+      }
+      /* ---------- Receipt OCR: read the total + items off the photo ----------
+         Runs only when online (needs the OCR library from the internet).
+         The photo itself attaches offline as before; OCR just fills the
+         amount + description for the user to confirm before saving. */
+      var _ocrLoading = null;
+      function loadTesseract() {
+        if (window.Tesseract) return Promise.resolve();
+        if (_ocrLoading) return _ocrLoading;
+        _ocrLoading = new Promise(function (resolve, reject) {
+          var s = document.createElement('script');
+          s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+          s.onload = function () { resolve(); };
+          s.onerror = function () { reject(new Error('تعذر تحميل قارئ الإيصالات')); };
+          document.head.appendChild(s);
+          setTimeout(function () { reject(new Error('مهلة تحميل قارئ الإيصالات')); }, 20000);
+        });
+        _ocrLoading.catch(function () { _ocrLoading = null; });
+        return _ocrLoading;
+      }
+      function ocrStatus(msg, show) {
+        var el = $('txReceiptOcr');
+        if (!el) return;
+        el.style.display = show === false ? 'none' : '';
+        if (msg != null) el.textContent = msg;
+      }
+      function parseReceiptText(text) {
+        var lines = String(text || '').split('\n').map(function (l) { return l.trim(); }).filter(function (l) { return l; });
+        function numsOf(s) {
+          var m = s.match(/[\d.,]+/g) || [];
+          return m.map(function (x) {
+            var v = parseFloat(x.replace(/,/g, ''));
+            return (isNaN(v) || v <= 0 || v >= 100000) ? null : v;
+          }).filter(function (v) { return v != null; });
+        }
+        var total = null;
+        var totalWords = /الإجمالي|المجموع|الصافي|المستحق|الإجمالى|total|amount due|grand total|net total/i;
+        for (var i = 0; i < lines.length; i++) {
+          if (totalWords.test(lines[i])) {
+            var ns = numsOf(lines[i]);
+            if (ns.length) { total = Math.max.apply(null, ns); break; }
+            if (i + 1 < lines.length) {
+              var ns2 = numsOf(lines[i + 1]);
+              if (ns2.length) { total = Math.max.apply(null, ns2); break; }
+            }
+          }
+        }
+        if (total == null) {
+          var all = [];
+          lines.forEach(function (l) { numsOf(l).forEach(function (n) { all.push(n); }); });
+          if (all.length) total = Math.max.apply(null, all);
+        }
+        var items = [];
+        lines.forEach(function (l) {
+          if (totalWords.test(l)) return;
+          var m = l.match(/^(.*?)\s+([\d.,]+)\s*$/);
+          if (!m) return;
+          var name = m[1].replace(/[*#\-_=]+/g, '').trim();
+          var price = parseFloat(m[2].replace(/,/g, ''));
+          if (name.length >= 2 && !isNaN(price) && price > 0 && price < 100000) items.push(name);
+        });
+        return { total: total, items: items.slice(0, 6) };
+      }
+      function runReceiptOCR(file) {
+        if (!file) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        ocrStatus('جارٍ قراءة الإيصال...');
+        loadTesseract().then(function () {
+          return compressReceiptImage(file, 1600);
+        }).then(function (dataUrl) {
+          return Tesseract.recognize(dataUrl, 'ara+eng', {
+            logger: function (m) {
+              if (m && m.status === 'recognizing text') ocrStatus('جارٍ قراءة الإيصال... ' + Math.round((m.progress || 0) * 100) + '٪');
+            }
+          });
+        }).then(function (res) {
+          var parsed = parseReceiptText(res && res.data && res.data.text ? res.data.text : '');
+          if (parsed.total) {
+            var amt = $('txAmount');
+            if (amt && !num(amt.value)) amt.value = parsed.total;
+            var note = $('txNote');
+            if (note && parsed.items.length && !note.value.trim()) note.value = parsed.items.join('، ');
+            ocrStatus('اتقرأ الإيصال: المبلغ ' + money(parsed.total) + (parsed.items.length ? ' — ' + parsed.items.join('، ') : '') + ' (راجعهم قبل الحفظ)');
+          } else {
+            ocrStatus('مقدرتش أقرأ المبلغ من الإيصال — اكتبه بنفسك، والصورة هتترفق عادي');
+          }
+        }).catch(function () { ocrStatus('', false); });
       }
       function openReceiptViewer(txId) {
         idbGet('receipts', txId).then(function (rec) {
@@ -3175,6 +3618,20 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('txAmount').focus();
       });
       $('retryBtn').addEventListener('click', loadAll);
+      $('accountBtn').addEventListener('click', function () {
+        var s = getSession();
+        authDismissible = true;
+        showAuth(s ? 'account' : 'login');
+      });
+      $('authBannerLogin').addEventListener('click', function () { authDismissible = true; showAuth('login'); });
+      $('authSubmit').addEventListener('click', submitAuth);
+      $('authClose').addEventListener('click', hideAuth);
+      $('authToSignup').addEventListener('click', function () { showAuth('signup'); });
+      $('authToLogin').addEventListener('click', function () { showAuth('login'); });
+      $('authToForgot').addEventListener('click', function () { showAuth('forgot'); });
+      $('authLogout').addEventListener('click', doLogout);
+      $('authPass').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); submitAuth(); } });
+      $('authEmail').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('authPass').focus(); } });
       window.addEventListener('online', function () { syncNow(); });
       /* Retry pending outbox ops every 30s, but only while there is something to push. */
       setInterval(function () { if (pendingOutbox > 0) syncNow(); }, 30000);
@@ -3227,6 +3684,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('txReceipt').addEventListener('change', function () {
         var f = this.files && this.files[0];
         if (!f) return;
+        runReceiptOCR(f);
         compressReceiptImage(f).then(function (dataUrl) {
           pendingReceipt = dataUrl;
           pendingReceiptRemoved = false;
@@ -3294,7 +3752,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       setRecType('expense');
       initCalc();
       renderAll();
-      loadAll();
+      gateAuth().then(function (ok) { if (ok) loadAll(); });
       if (pinStored()) showPin('verify');
     })();
     if ('serviceWorker' in navigator) {
