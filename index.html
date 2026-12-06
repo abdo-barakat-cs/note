@@ -115,6 +115,57 @@
         background: var(--amber-bg); border: 1px solid var(--amber); color: var(--amber);
       }
       .topbar .spacer { flex: 1; }
+      /* ---------- Side drawer (mobile menu) ---------- */
+      .drawer-backdrop {
+        position: fixed; inset: 0; z-index: 79;
+        background: rgba(15, 23, 42, .5);
+      }
+      .drawer {
+        position: fixed; top: 0; bottom: 0; inset-inline-start: 0; z-index: 80;
+        width: min(21rem, 88vw);
+        background: var(--surface); color: var(--ink);
+        box-shadow: var(--shadow);
+        transform: translateX(105%); transition: transform .25s ease;
+        overflow-y: auto; display: flex; flex-direction: column;
+      }
+      .drawer.open { transform: none; }
+      .drawer-head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 1rem; border-bottom: 1px solid var(--line);
+        position: sticky; top: 0; background: var(--surface); z-index: 1;
+      }
+      .drawer-head h2 { font-size: 1.1rem; margin: 0; }
+      .drawer-nav { padding: .5rem; display: grid; gap: .15rem; }
+      .drawer-item {
+        display: flex; align-items: center; gap: .7rem; width: 100%;
+        padding: .8rem .7rem; background: transparent; border: 0; border-radius: 10px;
+        font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; text-align: start;
+      }
+      .drawer-item:hover { background: var(--surface-2); }
+      .di-ic { font-size: 1.2rem; flex: none; }
+      .di-tx { flex: 1; }
+      .di-badge {
+        background: var(--red); color: #fff; border-radius: 999px;
+        min-width: 1.4rem; height: 1.4rem; padding: 0 .35rem;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: .78rem; font-weight: 700;
+      }
+      .di-badge.blue { background: var(--blue); }
+      .di-badge:empty { display: none; }
+      .drawer-sec { padding: .5rem 1rem 1.2rem; border-top: 1px solid var(--line); }
+      .drawer-sec h3 { font-size: .95rem; margin: .6rem 0 .2rem; }
+      .drawer-count { color: var(--muted); font-size: .85rem; margin: 0 0 .5rem; }
+      .drawer-month {
+        display: block; width: 100%; text-align: start;
+        background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+        padding: .7rem .8rem; margin-bottom: .45rem; cursor: pointer;
+        font: inherit; color: var(--ink);
+      }
+      .drawer-month:hover { border-color: var(--blue); }
+      .drawer-month.current { border-color: var(--blue); }
+      .drawer-month .dm-name { display: block; font-weight: 700; }
+      .drawer-month .dm-meta { display: block; font-size: .82rem; color: var(--muted); margin-top: .15rem; }
+
       /* ---------- Reminder bell: pinned to the far top-left ---------- */
       .bell-wrap {
         position: absolute; top: 50%; left: 1rem; transform: translateY(-50%);
@@ -583,6 +634,7 @@
     <div class="wrap">
       <header class="topbar">
         <div class="topbar-in">
+          <button type="button" class="icon-btn" id="menuBtn" aria-label="فتح القائمة">☰</button>
           <div class="month-pick">
             <label for="monthSel">الشهر</label>
             <select id="monthSel" aria-label="الشهر"></select>
@@ -604,6 +656,34 @@
           </div>
         </div>
       </header>
+
+      <!-- Side drawer: reminders, recurring, debts, backup, monthly budgets -->
+      <div class="drawer-backdrop" id="drawerBackdrop" style="display:none"></div>
+      <aside class="drawer" id="drawer" aria-label="القائمة الجانبية" aria-hidden="true">
+        <div class="drawer-head">
+          <h2>القائمة</h2>
+          <button type="button" class="icon-btn" id="drawerClose" aria-label="إغلاق القائمة">✕</button>
+        </div>
+        <nav class="drawer-nav">
+          <button type="button" class="drawer-item" data-goto="remind">
+            <span class="di-ic">🔔</span><span class="di-tx">التذكيرات</span><span class="di-badge" id="drawerRemindBadge"></span>
+          </button>
+          <button type="button" class="drawer-item" data-goto="rec">
+            <span class="di-ic">🔁</span><span class="di-tx">المعاملات المكررة</span><span class="di-badge blue" id="drawerRecBadge"></span>
+          </button>
+          <button type="button" class="drawer-item" data-goto="debt">
+            <span class="di-ic">💰</span><span class="di-tx">ديون وسلف</span><span class="di-badge blue" id="drawerDebtBadge"></span>
+          </button>
+          <button type="button" class="drawer-item" data-goto="backup">
+            <span class="di-ic">💾</span><span class="di-tx">نسخة احتياطية</span>
+          </button>
+        </nav>
+        <div class="drawer-sec">
+          <h3>ميزانيات الشهر</h3>
+          <p class="drawer-count" id="drawerMonthsCount"></p>
+          <div id="drawerMonths"></div>
+        </div>
+      </aside>
 
       <div class="conn-error" id="connError" role="alert">
         <h2>في مشكلة في الاتصال بقاعدة البيانات</h2>
@@ -704,7 +784,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             <p class="sub">معاملات متكررة مستحقة قريب — دوس «تم الدفع» عشان تسجلها دلوقتي</p>
             <div id="remindList"></div>
           </div>
-          <div class="card">
+          <div class="card" id="debtCard">
             <h2>ديون وسلف</h2>
             <p class="sub">فلوس ليك أو عليك عند حد — تتبع بس، مش بتأثر على الرصيد</p>
             <div class="debt-totals">
@@ -748,7 +828,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <div id="debtSettledList"></div>
             </details>
           </div>
-          <div class="card">
+          <div class="card" id="backupCard">
             <h2>نسخة احتياطية</h2>
             <p class="sub">صدّر كل بياناتك في ملف واحد أو استرجعها من نسخة قديمة — صور الإيصالات مش بتتصدّر مع النسخة</p>
             <div class="backup-row">
@@ -907,7 +987,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             </div>
             <div id="stmtWrap"></div>
           </div>
-          <div class="card">
+          <div class="card" id="recCard">
             <h2>المعاملات المتكررة</h2>
             <p class="sub">معاملة بتتكرر لوحدها كل شهر في اليوم اللي تحدده — زي الإيجار والاشتراكات</p>
             <form id="recForm">
@@ -2153,6 +2233,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         renderGlobalResults();
         renderBars();
         renderBudgets();
+        renderDrawer();
         renderCustomCats();
         renderTxList();
         renderStatement();
@@ -2772,6 +2853,57 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           s.classList.toggle('active', s.id === 'view-' + view);
         });
         window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      /* ---------- Side drawer: nav + monthly budgets ---------- */
+      function budgetMonths() {
+        var map = {};
+        state.budgets.forEach(function (b) {
+          var ym = budgetMonth(b);
+          if (!map[ym]) map[ym] = { ym: ym, count: 0, total: 0, last: '' };
+          map[ym].count++;
+          map[ym].total += num(b.amount);
+          if (b.updated_at && (!map[ym].last || b.updated_at > map[ym].last)) map[ym].last = b.updated_at;
+        });
+        return Object.keys(map).sort().reverse().map(function (k) { return map[k]; });
+      }
+      function renderDrawer() {
+        var due = dueReminders().length;
+        $('drawerRemindBadge').textContent = due > 0 ? due : '';
+        var rec = state.recurring.filter(function (r) { return r.active !== false; }).length;
+        $('drawerRecBadge').textContent = rec > 0 ? rec : '';
+        var open = state.debts.filter(function (d) { return !d.settled; }).length;
+        $('drawerDebtBadge').textContent = open > 0 ? open : '';
+        var months = budgetMonths();
+        $('drawerMonthsCount').textContent = months.length
+          ? 'عملت ميزانية في ' + months.length + (months.length === 1 ? ' شهر' : ' شهور') + ' — دوس على أي شهر يفتح ميزانيته'
+          : 'لسه مفيش ميزانية لأي شهر — خصّص ميزانية من تبويب الميزانية';
+        $('drawerMonths').innerHTML = months.map(function (m) {
+          return '<button type="button" class="drawer-month' + (m.ym === state.month ? ' current' : '') + '" data-bmonth="' + esc(m.ym) + '">' +
+            '<span class="dm-name">' + esc(monthLabel(m.ym)) + '</span>' +
+            '<span class="dm-meta">' + m.count + ' تصنيفات • إجمالي ' + esc(money(m.total)) + '</span>' +
+            (m.last ? '<span class="dm-meta">آخر تعديل: ' + esc(fmtDate(m.last.slice(0, 10))) + '</span>' : '') +
+            '</button>';
+        }).join('');
+      }
+      function setDrawerOpen(open) {
+        $('drawer').classList.toggle('open', open);
+        $('drawer').setAttribute('aria-hidden', open ? 'false' : 'true');
+        $('drawerBackdrop').style.display = open ? '' : 'none';
+        document.body.style.overflow = open ? 'hidden' : '';
+      }
+      function goToBudgetMonth(ym) {
+        state.month = ym;
+        state.selCat = null;
+        syncMonthPicker();
+        setDrawerOpen(false);
+        switchView('budget');
+        loadAll();
+      }
+      function scrollToCard(id) {
+        setDrawerOpen(false);
+        var el = document.getElementById(id);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
 
       function startEditTx(id) {
@@ -4384,6 +4516,24 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var s = getSession();
         authDismissible = true;
         showAuth(s ? 'account' : 'login');
+      });
+      /* Side drawer: open/close, nav jumps, month jump. */
+      $('menuBtn').addEventListener('click', function () { setDrawerOpen(true); });
+      $('drawerClose').addEventListener('click', function () { setDrawerOpen(false); });
+      $('drawerBackdrop').addEventListener('click', function () { setDrawerOpen(false); });
+      document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') setDrawerOpen(false); });
+      document.querySelectorAll('.drawer-item[data-goto]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var g = b.getAttribute('data-goto');
+          if (g === 'remind') { switchView('overview'); scrollToCard('remindCard'); }
+          else if (g === 'rec') { switchView('tx'); scrollToCard('recCard'); }
+          else if (g === 'debt') { switchView('overview'); scrollToCard('debtCard'); }
+          else if (g === 'backup') { switchView('overview'); scrollToCard('backupCard'); }
+        });
+      });
+      $('drawerMonths').addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-bmonth]');
+        if (b) goToBudgetMonth(b.getAttribute('data-bmonth'));
       });
       /* Reminder bell: tap to open the panel, tap again / outside / ✕ /
          Escape to close. The panel re-renders on every renderReminders
