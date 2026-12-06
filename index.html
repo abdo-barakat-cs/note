@@ -3505,8 +3505,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       /* Words that say WHAT was done on a receipt — the operation itself.
          The description is built from these, not from price tags: a
          receipt says "شحن كارت الكهرباء", not "155". */
-      var RECEIPT_OP_WORDS = ['شحن', 'دفع', 'سداد', 'تحويل', 'شراء', 'سحب', 'إيداع', 'ايداع', 'تجديد', 'اشتراك', 'تبرع', 'حجز', 'توصيل', 'فاتورة', 'فاتوره', 'كارت', 'رصيد', 'قسط', 'باقة', 'خدمة', 'خدمه', 'كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'موبايل', 'تأمين', 'قرض', 'pay', 'payment', 'transfer', 'recharge', 'top up', 'bill', 'subscription', 'purchase', 'withdraw', 'deposit', 'booking', 'delivery', 'service', 'electricity', 'water', 'internet', 'phone'];
-      var RECEIPT_ACTION_WORDS = ['شحن', 'دفع', 'سداد', 'تحويل', 'شراء', 'سحب', 'إيداع', 'ايداع', 'تجديد', 'اشتراك', 'تبرع', 'حجز', 'pay', 'payment', 'transfer', 'recharge', 'purchase', 'withdraw', 'deposit'];
+      var RECEIPT_OP_WORDS = ['شحن', 'دفع', 'سداد', 'تحويل', 'شراء', 'سحب', 'إيداع', 'ايداع', 'تجديد', 'اشتراك', 'تبرع', 'حجز', 'توصيل', 'فاتورة', 'فاتوره', 'كارت', 'رصيد', 'قسط', 'باقة', 'خدمة', 'خدمه', 'كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'موبايل', 'تأمين', 'قرض', 'استلام', 'صرف', 'إرسال', 'ارسال', 'تعبئة', 'تعبئه', 'استرجاع', 'طلب', 'pay', 'payment', 'transfer', 'recharge', 'top up', 'bill', 'subscription', 'purchase', 'withdraw', 'deposit', 'booking', 'delivery', 'service', 'electricity', 'water', 'internet', 'phone', 'receive', 'received', 'sent', 'send', 'refill', 'charge', 'order'];
+      var RECEIPT_ACTION_WORDS = ['شحن', 'دفع', 'سداد', 'تحويل', 'شراء', 'سحب', 'إيداع', 'ايداع', 'تجديد', 'اشتراك', 'تبرع', 'حجز', 'استلام', 'صرف', 'إرسال', 'ارسال', 'تعبئة', 'تعبئه', 'استرجاع', 'pay', 'payment', 'transfer', 'recharge', 'purchase', 'withdraw', 'deposit', 'receive', 'received', 'sent', 'send', 'refill', 'charge', 'order'];
       /* Words two receipt words can be glued into by OCR ("كارتالكهرباء",
          "نسخةالعميل"): split a token at a known word when both halves
          stay real words (>=3 letters). The "ال" prefix alone never
@@ -3545,14 +3545,21 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       /* Drop leading garbage tokens before the first operation word:
          OCR often mangles the word before it ("يأ ستخدام كارت الكهرباء"
          -> "كارت الكهرباء"). Only used for operation phrases, never for
-         item names (a bought item need not contain an operation word). */
+         item names (a bought item need not contain an operation word).
+         Numbers never belong in a description ("تحويل 1000 دولار" ->
+         "تحويل") — the amount lives in the amount field. */
       function trimPhraseToOp(p) {
         var toks = String(p || '').split(' ').filter(function (x) { return x; });
         for (var i = 0; i < toks.length; i++) {
           var low = toks[i].toLowerCase();
           var isOp = false;
           RECEIPT_OP_WORDS.forEach(function (w) { if (low.indexOf(w.toLowerCase()) !== -1) isOp = true; });
-          if (isOp) return toks.slice(i).join(' ');
+          if (isOp) {
+            var CUR = ['دولار', 'دينار', 'ريال', 'درهم', 'جنيه', 'egp', 'usd', 'eur', 'sar', 'aed'];
+            return toks.slice(i).filter(function (t) {
+              return !/^[\d.,]+$/.test(t) && CUR.indexOf(t.toLowerCase()) === -1;
+            }).join(' ');
+          }
         }
         return p;
       }
@@ -3594,7 +3601,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return Math.max.apply(null, pool);
         }
         var total = null;
-        var totalWords = /الإجمالي|الإجمالى|المجموع|الصافي|المستحق|الحساب|إجمالي|المبلغ الكلي|المبلغ الإجمالي|المبلغ الاجمالي|الإجمالي الكلي|المبلغ المستحق|إجمالي المبلغ|صافي المبلغ|القيمة الإجمالية|المطلوب|total|amount due|grand total|net total|total amount|amount paid|amount payable|total payable|balance due/i;
+        var totalWords = /الإجمالي|الإجمالى|المجموع|الصافي|صافي|المستحق|إجمالي|المبلغ الكلي|المبلغ الإجمالي|المبلغ الاجمالي|الإجمالي الكلي|المبلغ المستحق|إجمالي المبلغ|صافي المبلغ|القيمة الإجمالية|قيمة الفاتورة|جملة|المطلوب|total|amount due|grand total|net total|total amount|amount paid|amount payable|total payable|balance due|total to pay|amount to pay|total due|amount owed|please pay|due amount/i;
         for (var i = 0; i < lines.length; i++) {
           if (totalWords.test(lines[i])) {
             total = pickTotal(numsOf(lines[i]));
@@ -3633,12 +3640,28 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }
         /* No confident total -> null. The app must NEVER guess a total from
            the biggest number on the receipt (that was inventing numbers). */
-        var skipWords = /ضريبة|خصم|الباقي|المتبقي|المدفوع|المبلغ|نقدا|نقداً|كاش|فيزا|ماستر|تحويل|إلى حساب|الى حساب|حساب رقم|account no|أقل قيمة|اقل قيمة|الحد الأدنى|minimum|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
+        var skipWords = /ضريبة|خصم|رسوم|الباقي|المتبقي|المدفوع|المبلغ|نقدا|نقداً|كاش|فيزا|ماستر|تحويل|إلى حساب|الى حساب|حساب رقم|account no|أقل قيمة|اقل قيمة|الحد الأدنى|minimum|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|رصيد الحساب|الرصيد الحالي|الرصيد المتبقي|سعر الصرف|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
         var items = [];
-        lines.forEach(function (l) {
+        lines.forEach(function (l, li) {
           if (totalWords.test(l) || skipWords.test(l)) return;
           var m = l.match(/^(.*?)\s+([\d.,]+)\s*(?:جنيه|ج\.م|EGP|L\.E\.|ر\.س|د\.إ|\$|€|£)?\s*$/i);
-          if (!m) return;
+          if (!m) {
+            /* Column layout: the name on one line, the price alone on
+               the next ("برجر" / "120"). Pair them — but never the
+               first line (usually the merchant) and never a year-like
+               number. */
+            if (li === 0) return;
+            var next = lines[li + 1] || '';
+            var nm = next.match(/^\s*([\d.,]+)\s*(?:جنيه|ج\.م|EGP|L\.E\.|ر\.س|د\.إ|\$|€|£)?\s*$/i);
+            if (!nm) return;
+            var cname = cleanPhrase(l);
+            var cprice = parseFloat(nm[1].replace(/,/g, ''));
+            if (!cname || isNaN(cprice) || cprice <= 0 || cprice >= 100000) return;
+            if (cprice >= 1900 && cprice <= 2100 && cprice === Math.floor(cprice)) return;
+            if (cprice >= 10000 && !/[\u0600-\u06FF]/.test(cname) && !/\s/.test(cname)) return;
+            items.push(cname);
+            return;
+          }
           var name = cleanPhrase(m[1]);
           var price = parseFloat(m[2].replace(/,/g, ''));
           if (!name) return;
@@ -3653,6 +3676,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var merchant = '';
         var merchantLine = '';
         var genericHead = /فاتورة|إيصال|نسخة|شكرا|شكراً|thank|welcome|receipt|invoice/i;
+        /* A line is metadata (not a merchant) only when nothing but
+           skip-words is left in it after removing them — so a brand
+           that contains a skip word ("فودافون كاش") still counts as a
+           merchant, while a bare "كاش" or "رقم الفاتورة" does not. */
+        function isSkipOnlyLine(lk) {
+          if (!skipWords.test(lk)) return false;
+          var rest = lk.replace(new RegExp(skipWords.source, 'gi'), '').replace(/[^\u0600-\u06FFA-Za-z]/g, '');
+          return rest.length < 2;
+        }
         /* A merchant name OCR'd with a stray fragment glued on ("Fawryيو"):
            drop a trailing different-script fragment off the first token. */
         function cleanMerchantName(s) {
@@ -3669,7 +3701,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }
         for (var k = 0; k < lines.length; k++) {
           var lk = lines[k];
-          if (totalWords.test(lk) || skipWords.test(lk) || genericHead.test(lk)) continue;
+          if (totalWords.test(lk) || isSkipOnlyLine(lk) || genericHead.test(lk)) continue;
           if (/[0-9٠-٩]/.test(lk)) continue;
           /* A line naming TWO operation words ("كارت الكهرباء") is an
              operation, not a shop name — it must stay available as a
@@ -3693,7 +3725,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
            "كارت الكهرباء"). Scored so an action line comes first; the
            description merges phrases that share a word instead of
            repeating it. Metadata (tax, change, "عملية ناجحة"...) is out. */
-        var phraseSkip = /ضريبة|خصم|رسوم|الباقي|المتبقي|نقدا|نقداً|كاش|فيزا|ماستر|أقل قيمة|اقل قيمة|الحد الأدنى|minimum|عملية ناجحة|عملية ناجحه|تمت العملية|نسخة العميل|شكرا|شكراً|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|thank|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
+        var phraseSkip = /ضريبة|خصم|رسوم|الباقي|المتبقي|نقدا|نقداً|كاش|فيزا|ماستر|أقل قيمة|اقل قيمة|الحد الأدنى|minimum|عملية ناجحة|عملية ناجحه|تمت العملية|نسخة العميل|شكرا|شكراً|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|سعر الصرف|رصيد الحساب|الرصيد الحالي|الرصيد المتبقي|available balance|current balance|remaining balance|thank|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
         var phraseList = [];
         lines.forEach(function (l) {
           if (l === merchantLine) return;
@@ -3716,6 +3748,26 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         phraseList.forEach(function (ph) {
           if (phrases.indexOf(ph.text) === -1) phrases.push(ph.text);
         });
+        /* Third chance at the total: no total label and no currency line
+           at all (ATM slips, single-operation receipts). If exactly ONE
+           line names an action with exactly one amount on it, that
+           amount IS the transaction — "سحب نقدي 1000". Anything
+           ambiguous stays null: the app still never guesses. Reference
+           numbers (5+ digits in a row, e.g. an account) never count. */
+        if (total == null) {
+          var actionAmounts = [];
+          lines.forEach(function (l) {
+            if (totalWords.test(l) || skipWords.test(l) || phraseSkip.test(l)) return;
+            if (/\d{5,}/.test(l)) return;
+            var low = l.toLowerCase();
+            var isAction = false;
+            RECEIPT_ACTION_WORDS.forEach(function (w) { if (low.indexOf(w.toLowerCase()) !== -1) isAction = true; });
+            if (!isAction) return;
+            var ns = numsOf(l).filter(function (v) { return !(v >= 1900 && v <= 2100 && v === Math.floor(v)); });
+            if (ns.length === 1) actionAmounts.push(ns[0]);
+          });
+          if (actionAmounts.length === 1) total = actionAmounts[0];
+        }
         return { total: total, items: items.slice(0, 6), merchant: merchant, phrases: phrases.slice(0, 3) };
       }
       /* Description text for a parsed receipt, the way a person would
@@ -3762,12 +3814,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       /* Receipt words (Arabic + English) -> expense category. The category
          with the most word hits in the receipt text wins; null if none hit. */
       var RECEIPT_CAT_WORDS = [
-        { cat: 'أكل وشرب', words: ['مطعم', 'كشري', 'فول', 'طعمية', 'قهوة', 'كافيه', 'كافى', 'عصير', 'مشروب', 'بيتزا', 'برجر', 'مخبز', 'حلويات', 'فطار', 'غداء', 'عشاء', 'restaurant', 'cafe', 'coffee', 'juice', 'pizza', 'burger', 'bakery', 'food'] },
-        { cat: 'مواصلات', words: ['بنزين', 'وقود', 'أوبر', 'كريم', 'تاكسي', 'تاكسى', 'مترو', 'مواصلات', 'محطة', 'باص', 'أتوبيس', 'uber', 'taxi', 'fuel', 'petrol', 'metro', 'transport', 'gas station'] },
-        { cat: 'تسوق', words: ['ملابس', 'حذاء', 'سوبر ماركت', 'كارفور', 'هايبر', 'ماركت', 'مول', 'shopping', 'clothes', 'shoes', 'supermarket', 'market', 'mall', 'store'] },
+        { cat: 'أكل وشرب', words: ['مطعم', 'كشري', 'فول', 'طعمية', 'قهوة', 'كافيه', 'كافى', 'عصير', 'مشروب', 'بيتزا', 'برجر', 'مخبز', 'حلويات', 'فطار', 'غداء', 'عشاء', 'مشويات', 'سندوتش', 'طلبات', 'talabat', 'توصيل', 'delivery', 'restaurant', 'cafe', 'coffee', 'juice', 'pizza', 'burger', 'bakery', 'food', 'takeaway'] },
+        { cat: 'مواصلات', words: ['بنزين', 'وقود', 'أوبر', 'كريم', 'تاكسي', 'تاكسى', 'مترو', 'مواصلات', 'محطة', 'باص', 'أتوبيس', 'بنزينة', 'بنزينه', 'جراج', 'uber', 'taxi', 'fuel', 'petrol', 'metro', 'transport', 'gas station', 'parking'] },
+        { cat: 'تسوق', words: ['ملابس', 'حذاء', 'سوبر ماركت', 'كارفور', 'هايبر', 'ماركت', 'مول', 'بقالة', 'بقاله', 'shopping', 'clothes', 'shoes', 'supermarket', 'market', 'mall', 'store', 'shop', 'grocery', 'groceries', 'milk', 'bread', 'eggs'] },
         { cat: 'إلكترونيات', words: ['موبايل', 'لابتوب', 'لاب توب', 'شاحن', 'سماعة', 'سماعات', 'تليفزيون', 'تلفزيون', 'شاشة', 'كيبورد', 'ماوس', 'هاتف', 'ايفون', 'آيفون', 'سامسونج', 'تابلت', 'mobile', 'laptop', 'charger', 'headphone', 'earbud', 'phone', 'iphone', 'samsung', 'tablet', 'screen', 'keyboard', 'mouse'] },
-        { cat: 'فواتير', words: ['كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'فاتورة', 'فاتوره', 'شحن', 'رصيد', 'تعبئة', 'فوري', 'fawry', 'فودافون', 'اورنج', 'اتصالات', 'vodafone', 'orange', 'top up', 'recharge', 'electricity', 'water', 'internet', 'phone bill', 'bill'] },
-        { cat: 'صحة', words: ['صيدلية', 'صيدليه', 'دواء', 'دكتور', 'مستشفى', 'علاج', 'عيادة', 'pharmacy', 'medicine', 'doctor', 'hospital', 'clinic'] },
+        { cat: 'فواتير', words: ['كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'فاتورة', 'فاتوره', 'شحن', 'تعبئة', 'فوري', 'fawry', 'فودافون', 'اورنج', 'اتصالات', 'vodafone', 'orange', 'top up', 'recharge', 'electricity', 'water', 'internet', 'phone bill', 'bill'] },
+        { cat: 'صحة', words: ['صيدلية', 'صيدليه', 'دواء', 'أدوية', 'ادوية', 'دكتور', 'مستشفى', 'علاج', 'عيادة', 'تحاليل', 'أشعة', 'اشعة', 'pharmacy', 'medicine', 'doctor', 'hospital', 'clinic', 'drugs', 'drugstore'] },
         { cat: 'تعليم', words: ['كتاب', 'مكتبة', 'مكتبه', 'كورس', 'مدرسة', 'جامعة', 'book', 'course', 'school', 'library'] },
         { cat: 'ترفيه', words: ['سينما', 'لعبة', 'لعبه', 'بلايستيشن', 'فيلم', 'تذكرة', 'تذكره', 'ملاهي', 'cinema', 'game', 'movie', 'ticket', 'playstation'] },
         { cat: 'سكن', words: ['إيجار', 'ايجار', 'صيانة', 'صيانه', 'سباكة', 'سباكه', 'كهربائي', 'rent', 'maintenance', 'plumb'] }
