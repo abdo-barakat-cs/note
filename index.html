@@ -126,6 +126,8 @@
       .btn.primary:hover { background: var(--blue-dark); }
       .btn.on-navy { background: #fff; color: var(--navy); }
       .btn.ghost { background: transparent; border-color: var(--line); }
+      .btn.danger { background: #b91c1c; color: #fff; border-color: #b91c1c; }
+      .btn.danger:disabled { opacity: .45; }
       .btn.danger { background: var(--red-bg); color: var(--red); }
       .btn.small { min-height: 2.4rem; padding: .3rem .7rem; font-size: .9rem; border-radius: 8px; }
       .btn:disabled { opacity: .55; cursor: wait; }
@@ -1053,6 +1055,20 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           <button type="button" id="authToForgot">نسيت كلمة السر؟</button>
           <button type="button" id="authLogout" style="display:none">تسجيل خروج</button>
         </div>
+        <div id="authDeleteZone" style="display:none;margin-top:1rem;border-top:1px solid var(--line);padding-top:1rem">
+          <button class="btn danger" id="authDeleteAccount" type="button" style="width:100%">حذف الحساب نهائيًا</button>
+          <div id="authDeleteBox" style="display:none;margin-top:.7rem">
+            <div style="font-size:.9rem;color:#dc2626;margin-bottom:.5rem">الحذف نهائي — هيتحذف حسابك وكل بياناتك وعملياتك من السحابة ومن الموبايل، ومش هترجع تاني.</div>
+            <div class="field">
+              <label for="authDeleteInput">للتأكيد، اكتب <b>delete</b> أو <b>حذف</b></label>
+              <input type="text" id="authDeleteInput" dir="ltr" placeholder="delete أو حذف" autocomplete="off" />
+            </div>
+            <div class="form-actions">
+              <button class="btn danger" id="authDeleteConfirm" type="button" style="flex:1" disabled>تأكيد الحذف نهائيًا</button>
+              <button class="btn ghost" id="authDeleteCancel" type="button">إلغاء</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1279,6 +1295,49 @@ grant select, insert, update, delete on public.notes to anon;</pre>
            the owner check (afterLogin/gateAuth) wipes then. */
         location.reload();
       }
+      /* Permanent account delete: NO backup — the user asked for
+         everything to be gone. Wipes this phone's database and every
+         note-* localStorage key (session, owner, PIN, wipe backup). */
+      function deleteLocalAll() {
+        _dbPromise = null;
+        try {
+          var keys = [];
+          for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+          keys.forEach(function (k) { if (k && k.indexOf('note-') === 0) localStorage.removeItem(k); });
+        } catch (e) {}
+        try {
+          var del = indexedDB.deleteDatabase(DB_NAME);
+          del.onsuccess = del.onerror = del.onblocked = function () { location.reload(); };
+        } catch (e) { location.reload(); }
+        setTimeout(function () { location.reload(); }, 2000);
+      }
+      /* Delete the account for good: the Edge Function `delete-account`
+         verifies the user's own login token and deletes the auth user;
+         the database cascade then deletes every row that user owns in
+         all 7 tables. Only after the server confirms do we wipe the
+         phone — if the call fails (offline), nothing is deleted and
+         the user can simply try again. */
+      function deleteAccount() {
+        var s = getSession();
+        if (!s || !s.access_token) { toast('سجّل دخول الأول.'); return; }
+        var btn = $('authDeleteConfirm');
+        btn.disabled = true;
+        btn.textContent = 'جارٍ الحذف...';
+        fetch(SB_URL + '/functions/v1/delete-account', {
+          method: 'POST',
+          headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + s.access_token, 'Content-Type': 'application/json' },
+          body: '{}'
+        }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });
+        }).then(function (res) {
+          if (!res.ok) throw new Error((res.j && res.j.error) || 'delete failed');
+          deleteLocalAll();
+        }).catch(function () {
+          btn.disabled = false;
+          btn.textContent = 'تأكيد الحذف نهائيًا';
+          toast('تعذر حذف الحساب — تأكد من الإنترنت وحاول تاني.');
+        });
+      }
       /* Confirmation / password-reset links land back here with a hash:
          #access_token=...&refresh_token=...&type=signup|recovery */
       function handleAuthHash() {
@@ -1328,6 +1387,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('authToLogin').style.display = (authMode === 'signup' || authMode === 'forgot') ? '' : 'none';
         $('authToForgot').style.display = authMode === 'login' ? '' : 'none';
         $('authLogout').style.display = authMode === 'account' ? '' : 'none';
+        $('authDeleteZone').style.display = authMode === 'account' ? '' : 'none';
+        if (authMode === 'account') { $('authDeleteBox').style.display = 'none'; $('authDeleteInput').value = ''; $('authDeleteConfirm').disabled = true; $('authDeleteConfirm').textContent = 'تأكيد الحذف نهائيًا'; }
         $('authClose').style.display = (authDismissible || authMode === 'account') ? '' : 'none';
         $('authError').textContent = '';
         $('authOverlay').style.display = '';
@@ -4077,6 +4138,21 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('authToLogin').addEventListener('click', function () { showAuth('login'); });
       $('authToForgot').addEventListener('click', function () { showAuth('forgot'); });
       $('authLogout').addEventListener('click', doLogout);
+      $('authDeleteAccount').addEventListener('click', function () {
+        var box = $('authDeleteBox');
+        box.style.display = box.style.display === 'none' ? '' : 'none';
+        if (box.style.display !== 'none') $('authDeleteInput').focus();
+      });
+      $('authDeleteCancel').addEventListener('click', function () {
+        $('authDeleteBox').style.display = 'none';
+        $('authDeleteInput').value = '';
+        $('authDeleteConfirm').disabled = true;
+      });
+      $('authDeleteInput').addEventListener('input', function () {
+        var v = $('authDeleteInput').value.trim();
+        $('authDeleteConfirm').disabled = !(v.toLowerCase() === 'delete' || v === 'حذف');
+      });
+      $('authDeleteConfirm').addEventListener('click', deleteAccount);
       $('authPass').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); submitAuth(); } });
       $('authEmail').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('authPass').focus(); } });
       window.addEventListener('online', function () { syncNow(); processPendingOCR(); });
