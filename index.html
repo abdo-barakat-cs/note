@@ -84,8 +84,9 @@
         color: var(--navy-ink);
         margin: 0 -1rem;
         padding: .9rem 1rem;
+        position: relative;
       }
-      .topbar-in { max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+      .topbar-in { max-width: 1120px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding-left: 3.5rem; }
       .topbar label { font-size: .85rem; opacity: .85; }
       .month-pick {
         display: flex; align-items: center; gap: .5rem;
@@ -114,8 +115,11 @@
         background: var(--amber-bg); border: 1px solid var(--amber); color: var(--amber);
       }
       .topbar .spacer { flex: 1; }
-      /* ---------- Reminder bell: top-left, stands alone ---------- */
-      .bell-wrap { position: relative; margin-inline-start: .4rem; }
+      /* ---------- Reminder bell: pinned to the far top-left ---------- */
+      .bell-wrap {
+        position: absolute; top: 50%; left: 1rem; transform: translateY(-50%);
+        z-index: 61;
+      }
       .bell-btn {
         position: relative; width: 2.75rem; height: 2.75rem; border-radius: 50%;
         border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12);
@@ -133,7 +137,7 @@
       .bell-badge.soon { background: #0d9488; }
       .bell-panel {
         position: absolute; top: calc(100% + .5rem); left: 0; z-index: 60;
-        width: min(22rem, 92vw); max-height: 62vh; overflow-y: auto;
+        width: min(22rem, calc(100vw - 2rem)); max-height: 62vh; overflow-y: auto; overflow-x: hidden;
         background: var(--surface); color: var(--ink);
         border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
         padding: .9rem 1rem;
