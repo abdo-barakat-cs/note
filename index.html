@@ -2349,6 +2349,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function parkDeadOp(entry, err, customToast) {
         var list = readDeadOps();
+        /* Same op parked twice (e.g. a duplicate queued op failing
+           again) shows once: the dead list is a diagnostic, not a log. */
+        list = list.filter(function (d) { return !(d.table === entry.table && String(d.id) === String(entry.id)); });
         list.push({ table: entry.table, op: entry.op, id: entry.id, row: entry.row || null, ts: nowISO(), error: (err && (err.message || ('HTTP ' + err.status))) || 'خطأ' });
         if (list.length > 20) list = list.slice(-20);
         try { localStorage.setItem(DEAD_KEY, JSON.stringify(list)); } catch (e) {}
@@ -2384,6 +2387,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 req = api(entry.table + '?id=eq.' + encodeURIComponent(entry.id), { method: 'DELETE' });
               } else {
                 if (entry.row) stampUserId(entry.row);
+                /* 'active' belongs to recurring rows, not targets — a
+                   targets row that somehow carries it (a Dec-5 test row
+                   shared its id with a recurring row) gets the whole
+                   upsert rejected with "Could not find the 'active'
+                   column", so strip it at the sync boundary. */
+                if (entry.table === 'targets' && entry.row && 'active' in entry.row) delete entry.row.active;
                 req = api(entry.table + '?on_conflict=id', { method: 'POST', body: [entry.row], prefer: 'resolution=merge-duplicates,return=representation' });
               }
               return req.then(function () { return idbDelete('outbox', entry.seq); })
