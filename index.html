@@ -5063,6 +5063,24 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var s = Math.ceil(ms / 1000);
         return s >= 60 ? ('مقفول مؤقتًا — جرّب بعد ' + Math.ceil(s / 60) + ' دقيقة') : ('مقفول مؤقتًا — جرّب بعد ' + s + ' ثانية');
       }
+      /* The lockout countdown must TICK: pinLockoutText() computes the
+         remaining time once, so without a timer the subtitle freezes at
+         the value drawn when the screen opened (found live 2026-12-06:
+         stuck on "جرّب بعد 54 ثانية" until reload). The ticker
+         re-renders the subtitle every second while the PIN screen shows
+         a lockout and restores the normal subtitle the moment it ends. */
+      var pinLockTimer = null;
+      function pinStopLockTimer() { if (pinLockTimer) { clearInterval(pinLockTimer); pinLockTimer = null; } }
+      function pinLockTick() {
+        if (pinMode !== 'verify') { pinStopLockTimer(); return; }
+        var tl = pinLockTexts();
+        $('lockSub').textContent = tl.sub;
+        if (!pinLockoutRemaining()) pinStopLockTimer();
+      }
+      function pinStartLockTimer() {
+        pinStopLockTimer();
+        if (pinMode === 'verify' && pinLockoutRemaining() > 0) pinLockTimer = setInterval(pinLockTick, 1000);
+      }
       /* ---- Fingerprint (WebAuthn platform authenticator) ---- */
       function bioStored() {
         try {
@@ -5206,13 +5224,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('lockBioBtn').style.display = 'none';
         $('lockOverlay').style.display = '';
         updatePinDots();
+        pinStartLockTimer();
         if (mode === 'verify' && bioStored()) {
           bioAvailable().then(function (ok) {
             if (ok && pinMode === 'verify') $('lockBioBtn').style.display = '';
           });
         }
       }
-      function hidePin() { $('lockOverlay').style.display = 'none'; pinMode = null; }
+      function hidePin() { pinStopLockTimer(); $('lockOverlay').style.display = 'none'; pinMode = null; }
       function updatePinDots() {
         var dots = $('lockDots').querySelectorAll('i');
         for (var i = 0; i < dots.length; i++) dots[i].className = i < pinEntry.length ? 'on' : '';
@@ -5243,6 +5262,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             pinShake();
             toast(pinLockoutText(), true);
             $('lockHint').style.display = '';
+            /* The 4 digits were already cleared in pinPress — redraw
+               the (empty) dots so they don't sit filled while locked,
+               and make sure the countdown ticks. */
+            updatePinDots();
+            pinStartLockTimer();
             return Promise.resolve(false);
           }
           return pinCheck(entry).then(function (ok) {
@@ -5256,6 +5280,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 $('lockHint').style.display = '';
                 var tl = pinLockTexts();
                 $('lockSub').textContent = tl.sub;
+                pinStartLockTimer();
               } else {
                 toast('الرقم غلط — حاول تاني', true);
                 if (pinWrong >= 3) $('lockHint').style.display = '';
