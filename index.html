@@ -761,6 +761,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <button class="btn" id="pinChangeBtn" type="button" style="display:none">تغيير الرقم</button>
               <button class="btn danger" id="pinRemoveBtn" type="button" style="display:none">إلغاء القفل</button>
             </div>
+            <p class="sub" id="bioStatus">البصمة مش مفعّلة.</p>
+            <div class="backup-row">
+              <button class="btn" id="bioSetupBtn" type="button" style="display:none">فعّل فتح بالبصمة</button>
+              <button class="btn danger" id="bioRemoveBtn" type="button" style="display:none">إلغاء البصمة</button>
+            </div>
+            <p class="sub">البصمة والرقم السري بيفتحوا التطبيق بس — البيانات نفسها مش متشفرة على الجهاز.</p>
           </div>
         </div>
       </section>
@@ -1178,6 +1184,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           <button type="button" data-k="back" class="fn">⌫</button>
         </div>
         <div class="lock-hint" id="lockHint" style="display:none">نسيت الرقم؟ امسح بيانات التطبيق من إعدادات المتصفح (مسح بيانات الموقع) — بياناتك هترجع من السيرفر لما تفتح التطبيق تاني وتتصل بالإنترنت.</div>
+        <button class="btn ghost lock-bio" id="lockBioBtn" type="button" style="display:none">👆 افتح بالبصمة</button>
+        <button class="btn ghost lock-bio" id="lockUsePin" type="button" style="display:none">استخدم الرقم السري بدل البصمة</button>
         <button class="btn ghost lock-cancel" id="lockCancel" type="button" style="display:none">إلغاء</button>
       </div>
     </div>
@@ -1486,7 +1494,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function buildWipeDump(owner) {
         var dump = { ts: new Date().toISOString(), owner: owner || '', data: {}, skippedReceipts: [] };
         var chain = Promise.resolve();
-        TABLES.concat(['outbox']).forEach(function (t) {
+        TABLES.concat(['tombstones', 'outbox']).forEach(function (t) {
           chain = chain.then(function () {
             return idbGetAll(t).catch(function () { return []; }).then(function (rows) { dump.data[t] = rows || []; });
           });
@@ -1880,6 +1888,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       var now = new Date();
       var state = {
         tx: [], budgets: [], notes: [], recurring: [], targets: [], customCats: [], debts: [], receiptIds: {},
+        tombstones: [],
         debtDir: 'owed_to_me',
         month: now.getFullYear() + '-' + pad(now.getMonth() + 1),
         view: 'overview',
@@ -2049,12 +2058,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          detected with plain GET (no tombstones), so deletions propagate
          local -> remote via the outbox only. */
       var DB_NAME = 'note-db';
-      var DB_VERSION = 2;
+      var DB_VERSION = 3;
       var TABLES = ['transactions', 'budgets', 'notes', 'targets', 'recurring', 'custom_categories', 'debts'];
       /* Real Supabase columns — PostgREST rejects unknown columns. */
       var HAS_CREATED_AT = { transactions: true, notes: true, targets: true, recurring: true, custom_categories: true, debts: true };
-      var HAS_UPDATED_AT = { budgets: true, notes: true };
-      var LWW_TABLES = { budgets: true, notes: true }; /* last-write-wins by updated_at on pull */
+      /* updated_at on ALL tables (v6): cross-device edits need a timestamp
+         everywhere, otherwise a change made on another phone is silently
+         dropped on pull (mergeRemoteRow used to keep the local row). */
+      var HAS_UPDATED_AT = { transactions: true, budgets: true, notes: true, targets: true, recurring: true, custom_categories: true, debts: true };
+      var LWW_TABLES = { transactions: true, budgets: true, notes: true, targets: true, recurring: true, custom_categories: true, debts: true }; /* last-write-wins by updated_at on pull */
 
       var _dbPromise = null;
       var _db = null; /* the live connection behind _dbPromise, so onclose can drop it */
@@ -2075,6 +2087,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             });
             if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
             if (!db.objectStoreNames.contains('receipts')) db.createObjectStore('receipts', { keyPath: 'id' });
+            /* v3: tombstones record deletions so other devices can apply
+               them on pull. A plain delete only removes the local + server
+               row; without a tombstone the other device keeps its copy
+               and can resurrect it by editing. */
+            if (!db.objectStoreNames.contains('tombstones')) db.createObjectStore('tombstones', { keyPath: 'id' });
           };
           req.onsuccess = function () {
             var db = req.result;
@@ -2207,9 +2224,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (_syncSoonTimer) clearTimeout(_syncSoonTimer);
         _syncSoonTimer = setTimeout(function () { _syncSoonTimer = null; syncNow(); }, 500);
       }
-      /* Merge rule for pulled rows: unknown id -> take remote. budgets/notes
-         -> last-write-wins by updated_at (remote only if strictly newer).
-         Other tables have no updated_at -> a known id keeps the local row. */
+      /* Merge rule for pulled rows: unknown id -> take remote. Every
+         table has updated_at now, so last-write-wins applies everywhere
+         (remote only if strictly newer). A local row with no timestamp
+         (written before v6) always loses to a timestamped remote row. */
       function mergeRemoteRow(table, localRow, remoteRow) {
         if (!localRow) return remoteRow;
         if (LWW_TABLES[table]) {
@@ -2218,16 +2236,27 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }
         return localRow;
       }
-      /* Pull one table; a missing table (SQL not applied yet) is remembered
-         so the UI can hint at it, and must not sink the other tables. */
+      /* Pull one table, paginated (PostgREST caps a page at 1000 rows):
+         keep fetching limit=1000&offset=N until a page comes back short,
+         so a >1000-row table is never silently truncated. A failed page
+         returns what was already fetched (a missing table still yields
+         [] and is remembered so the UI can hint at it). */
       function pullTable(table, query) {
-        return api(query).then(function (rows) {
-          delete state.tablesMissing[table];
-          return rows || [];
-        }).catch(function (err) {
-          if (err && (err.status === 404 || err.code === '42P01' || err.code === 'PGRST205')) state.tablesMissing[table] = true;
-          return [];
-        });
+        var all = [];
+        function page(offset) {
+          var sep = query.indexOf('?') === -1 ? '?' : '&';
+          return api(query + sep + 'limit=1000&offset=' + offset).then(function (rows) {
+            delete state.tablesMissing[table];
+            rows = rows || [];
+            all = all.concat(rows);
+            if (rows.length < 1000) return all;
+            return page(offset + 1000);
+          }).catch(function (err) {
+            if (err && (err.status === 404 || err.code === '42P01' || err.code === 'PGRST205')) state.tablesMissing[table] = true;
+            return all;
+          });
+        }
+        return page(0);
       }
       function pullAll() {
         var queries = {
@@ -2252,7 +2281,40 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               return Promise.all(puts);
             });
           });
-        }));
+        })).then(function () { return pullTombstones(); });
+      }
+      /* Pull deletion records and apply them AFTER the data tables, so a
+         row that its own table pull just re-added in the same run is
+         removed again. */
+      function pullTombstones() {
+        return pullTable('tombstones', 'tombstones?select=*&order=deleted_at.desc').then(function (remote) {
+          return applyTombstones(remote || []);
+        });
+      }
+      function applyTombstones(list) {
+        var chain = Promise.resolve();
+        (list || []).forEach(function (ts) {
+          chain = chain.then(function () {
+            if (!ts || TABLES.indexOf(ts.table_name) === -1 || !ts.row_id) return;
+            return idbPut('tombstones', ts).then(function () {
+              return idbDelete(ts.table_name, ts.row_id);
+            }).then(function () {
+              return dropOutboxOpsForRow(ts.table_name, ts.row_id);
+            });
+          });
+        });
+        return chain;
+      }
+      /* Drop every queued outbox op for one row (any op kind): a pending
+         local edit must not resurrect a row another device deleted. */
+      function dropOutboxOpsForRow(table, rowId) {
+        return idbGetAll('outbox').then(function (ops) {
+          var drops = [];
+          (ops || []).forEach(function (op) {
+            if (op && op.table === table && String(op.id) === String(rowId)) drops.push(idbDelete('outbox', op.seq));
+          });
+          return Promise.all(drops);
+        }).catch(function () {});
       }
       /* Ops the server rejects for good (HTTP 4xx — e.g. a column the
          server does not know) can never succeed on retry, so they are parked
@@ -2354,6 +2416,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function dbDelete(table, id) {
         return idbDelete(table, id).then(function () {
           return queueOutbox({ op: 'delete', table: table, id: id, row: null, ts: nowISO() });
+        }).then(function () {
+          /* Record the deletion as a tombstone so other devices apply it
+             on their next pull instead of keeping (and resurrecting) the
+             row. Queued after the delete op, so the server deletes the
+             row before the tombstone lands. Tombstones are never deleted
+             locally in this pass — they are the deletion record. */
+          var ts = { id: newId(), table_name: table, row_id: id, deleted_at: nowISO() };
+          stampUserId(ts);
+          return idbPut('tombstones', ts).then(function () {
+            return queueOutbox({ op: 'upsert', table: 'tombstones', id: ts.id, row: ts, ts: nowISO() });
+          });
         }).then(function () { syncSoon(); });
       }
       function dbUpsert(table, rows) {
@@ -2442,6 +2515,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             state.customCats = byTable.custom_categories;
             state.debts = byTable.debts;
             sortState();
+            return idbGetAll('tombstones').catch(function () { return []; });
+          }).then(function (tombstones) {
+            var rows = tombstones || [];
+            if (uid) rows = rows.filter(function (r) { return !r.user_id || r.user_id === uid; });
+            state.tombstones = rows;
           });
       }
       function localIsEmpty() {
@@ -2619,6 +2697,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var info2 = catInfo(cat);
         var txs = periodTxList().filter(function (t) { return t.type === 'expense' && t.category === cat; });
         var assigned = assignedFor(cat);
+        /* Same remaining as the budget row: assigned − spent − reserved
+           (a 'save' target is reserved; a 'limit' target reserves
+           nothing). Before this fix the donut showed assigned − spent. */
+        var remain = assigned - spent[cat] - saveReservedFor(cat);
         var rows = txs.slice(0, 8).map(function (t) {
           return '<div class="r"><span>' + esc(t.note || 'بدون وصف') + '</span><span class="d">' + esc(fmtDate(t.trans_date)) + '</span><span class="a">' + esc(money(num(t.amount))) + '</span></div>';
         }).join('');
@@ -2631,7 +2713,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           '<div class="s"><span class="k">عدد المعاملات</span><span class="v">' + nf.format(txs.length) + '</span></div>' +
           (assigned !== null
             ? '<div class="s"><span class="k">المخصص في الميزانية</span><span class="v">' + esc(money(assigned)) + '</span></div>' +
-              '<div class="s"><span class="k">المتبقي</span><span class="v" style="color:' + (assigned - spent[cat] < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(assigned - spent[cat])) + '</span></div>'
+              '<div class="s"><span class="k">المتبقي</span><span class="v" style="color:' + (remain < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(remain)) + '</span></div>'
             : '<div class="s"><span class="k">الميزانية</span><span class="v">' + (state.period === 'year' ? 'المخصص الشهري مش محسوب هنا' : 'مش مخصصة الشهر ده') + '</span></div>') +
           '</div>' +
           (rows ? '<div class="dd-tx">' + rows + '</div>' : '');
@@ -2873,6 +2955,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         for (var i = 0; i < state.targets.length; i++) if (state.targets[i].category === cat) return state.targets[i];
         return null;
       }
+      /* Savings reservation, shared by the budget row and the donut
+         detail so both show the same remaining: a 'save' target reserves
+         its amount from the remaining; a 'limit' target reserves nothing
+         — it only caps spending. */
+      function saveReservedFor(cat) {
+        var tgt = targetFor(cat);
+        return (tgt && tgt.kind === 'save') ? num(tgt.amount) : 0;
+      }
       function budgetRowHTML(cat, withActions) {
         var spent = spentByCat(state.month)[cat.name] || 0;
         var eff = effectiveBudget(cat.name, state.month);
@@ -2882,7 +2972,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
            writing 100 as the target takes 100 off what is left to
            spend (المتبقي = المخصص − المصروف − الهدف). A spending
            limit does not reserve anything — it only caps spending. */
-        var reserved = (tgt && tgt.kind === 'save') ? num(tgt.amount) : 0;
+        var reserved = withActions ? saveReservedFor(cat.name) : 0;
         var avail = assigned - spent - reserved;
         var pct = assigned > 0 ? (spent / assigned * 100) : (spent > 0 ? 100 : 0);
         var barCls = spent > assigned && assigned >= 0 && spent > 0 ? 'over' : '';
@@ -3631,13 +3721,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
 
       /* ---------- Backup: export / import ---------- */
-      function exportBackup() {
-        var data = {
+      function backupData() {
+        return {
           app: 'NOTE', version: 3, exported_at: new Date().toISOString(),
           transactions: state.tx, budgets: state.budgets, notes: state.notes,
           targets: state.targets, recurring: state.recurring,
-          custom_categories: state.customCats, debts: state.debts
+          custom_categories: state.customCats, debts: state.debts,
+          tombstones: state.tombstones || []
         };
+      }
+      function exportBackup() {
+        var data = backupData();
         var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
         var a = document.createElement('a');
         var d = new Date();
@@ -3676,7 +3770,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           { key: 'targets', table: 'targets', label: 'هدف' },
           { key: 'recurring', table: 'recurring', label: 'قاعدة متكررة' },
           { key: 'custom_categories', table: 'custom_categories', label: 'تصنيف مخصص' },
-          { key: 'debts', table: 'debts', label: 'دين' }
+          { key: 'debts', table: 'debts', label: 'دين' },
+          /* Tombstones last: a backup made before v6 has no such key and
+             imports exactly as before (missing key = empty list). */
+          { key: 'tombstones', table: 'tombstones', label: 'سجل حذف' }
         ];
         var counts = {}, failed = [], rejected = 0;
         var chain = Promise.resolve();
@@ -3701,6 +3798,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           if (counts.recurring) parts.push(counts.recurring + ' قاعدة متكررة');
           if (counts.custom_categories) parts.push(counts.custom_categories + ' تصنيف مخصص');
           if (counts.debts) parts.push(counts.debts + ' دين');
+          if (counts.tombstones) parts.push(counts.tombstones + ' سجل حذف');
           toast(parts.length ? 'تم الاستيراد: ' + parts.join('، ') : 'مفيش بيانات جديدة في الملف');
           if (rejected) toast('اترفض ' + rejected + ' صف بسبب تواريخ بايظة', true);
           if (failed.length) toast('متقدرش تستورد: ' + failed.join('، ') + ' — شغّل ملف SQL الأول', true);
@@ -4816,9 +4914,54 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }).catch(function () { toast('تعذر فتح الصورة', true); });
       }
 
-      /* ================= App lock (PIN, device-local only) ================= */
+      /* ================= App lock (PIN + fingerprint, device-local only) =================
+         The lock is a DEVICE SCREEN LOCK, not encryption: the PIN or the
+         fingerprint only gates opening the app — the data stored on the
+         device (IndexedDB, localStorage) is NOT encrypted. Fingerprint
+         uses the phone's own system dialog (WebAuthn platform
+         authenticator); the app never sees the fingerprint itself, only
+         a yes/no from the system. A future step could use WebAuthn PRF
+         to wrap an encryption key, but PRF support is inconsistent
+         (notably in the plain-WebView installed app), so this pass
+         deliberately does NOT attempt it. */
       var PIN_KEY = 'note-pin-v1';
+      var BIO_KEY = 'note-biometric-v1';
+      var PIN_LOCKOUT_KEY = 'note-pin-lockout-v1';
+      var PIN_PBKDF2_ITER = 100000; /* PBKDF2-SHA256 iterations for new PIN hashes */
+      var PIN_LOCKOUT_BASE_MS = 60000; /* first lockout after 5 wrong attempts */
+      var PIN_LOCKOUT_MAX_MS = 900000; /* 15 minutes cap */
       var pinMode = null, pinStep = 0, pinFirst = '', pinEntry = '', pinWrong = 0;
+      var bootLocked = false; /* true while the boot lock screen is up; unlock runs the deferred boot once */
+      function bytesToHex(bytes) {
+        var s = '';
+        for (var i = 0; i < bytes.length; i++) s += ('0' + bytes[i].toString(16)).slice(-2);
+        return s;
+      }
+      function hexToBytes(hex) {
+        var h = String(hex || '');
+        var b = new Uint8Array(Math.ceil(h.length / 2));
+        for (var i = 0; i < b.length; i++) b[i] = parseInt(h.substr(i * 2, 2), 16) || 0;
+        return b;
+      }
+      function b64urlEncode(buf) {
+        var bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        var s = '';
+        for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+        return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+      function b64urlDecode(str) {
+        var s = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+        while (s.length % 4) s += '=';
+        var bin = atob(s), bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+      }
+      function randomBytes(n) {
+        var a = new Uint8Array(n);
+        if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+        else for (var i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 256);
+        return a;
+      }
       function pinStored() {
         try {
           var v = JSON.parse(localStorage.getItem(PIN_KEY) || 'null');
@@ -4833,6 +4976,33 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return s;
         });
       }
+      /* PBKDF2-SHA256 with the per-device salt. Rejects when the
+         browser cannot do it, so the caller can fall back. */
+      function pinHashPBKDF2(pin, saltHex) {
+        if (!window.crypto || !crypto.subtle || !window.TextEncoder) return Promise.reject(new Error('المتصفح مش بيدعم التشفير الآمن'));
+        return crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits'])
+          .then(function (key) {
+            return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: hexToBytes(saltHex), iterations: PIN_PBKDF2_ITER, hash: 'SHA-256' }, key, 256);
+          })
+          .then(function (bits) { return bytesToHex(new Uint8Array(bits)); });
+      }
+      /* Best available PIN hash: PBKDF2-SHA256 (100k iterations,
+         per-device salt); falls back to single-round SHA-256 only when
+         PBKDF2 is unavailable, and records which method was used so
+         verification uses the same one. */
+      function pinHashBest(pin, saltHex) {
+        return pinHashPBKDF2(pin, saltHex).then(function (h) {
+          return { hash: h, method: 'pbkdf2', iter: PIN_PBKDF2_ITER };
+        }).catch(function () {
+          return sha256hex(saltHex + ':' + pin).then(function (h) {
+            return { hash: h, method: 'sha256', iter: 0 };
+          });
+        });
+      }
+      function pinHash(pin, saltHex, method) {
+        if (method === 'pbkdf2') return pinHashPBKDF2(pin, saltHex);
+        return sha256hex(saltHex + ':' + pin);
+      }
       function pinNewSalt() {
         var a = new Uint8Array(16);
         crypto.getRandomValues(a);
@@ -4843,16 +5013,174 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function pinCheck(pin) {
         var st = pinStored();
         if (!st) return Promise.resolve(false);
-        return sha256hex(st.salt + ':' + pin).then(function (h) { return h === st.hash; });
+        var method = st.method || 'sha256';
+        return pinHash(pin, st.salt, method).then(function (h) {
+          if (h !== st.hash) return false;
+          /* Transparent migration: a correct unlock with an old-format
+             (single-round SHA-256) hash re-hashes with PBKDF2. */
+          if (st.method !== 'pbkdf2') {
+            return pinSave(pin).catch(function () {}).then(function () { return true; });
+          }
+          return true;
+        });
       }
       function pinSave(pin) {
         var salt = pinNewSalt();
-        return sha256hex(salt + ':' + pin).then(function (h) {
-          localStorage.setItem(PIN_KEY, JSON.stringify({ salt: salt, hash: h }));
+        return pinHashBest(pin, salt).then(function (r) {
+          localStorage.setItem(PIN_KEY, JSON.stringify({ v: 2, salt: salt, hash: r.hash, method: r.method, iter: r.iter }));
+        });
+      }
+      /* ---- Wrong-PIN lockout: 5 wrong attempts -> 1 minute locked,
+         doubling on each further failure, capped at 15 minutes. The
+         record lives in localStorage so a reload does not reset it. ---- */
+      function pinLockoutRec() {
+        try {
+          var v = JSON.parse(localStorage.getItem(PIN_LOCKOUT_KEY) || 'null');
+          return v && typeof v.fails === 'number' ? v : { fails: 0, until: 0 };
+        } catch (e) { return { fails: 0, until: 0 }; }
+      }
+      function pinLockoutRemaining() {
+        var rec = pinLockoutRec();
+        return Math.max(0, (rec.until || 0) - Date.now());
+      }
+      function pinRecordFail() {
+        var rec = pinLockoutRec();
+        rec.fails = (rec.fails || 0) + 1;
+        if (rec.fails >= 5) {
+          var ms = PIN_LOCKOUT_BASE_MS * Math.pow(2, rec.fails - 5);
+          rec.until = Date.now() + Math.min(ms, PIN_LOCKOUT_MAX_MS);
+        }
+        try { localStorage.setItem(PIN_LOCKOUT_KEY, JSON.stringify(rec)); } catch (e) {}
+        return rec;
+      }
+      function pinClearFails() {
+        try { localStorage.removeItem(PIN_LOCKOUT_KEY); } catch (e) {}
+        pinWrong = 0;
+      }
+      function pinLockoutText() {
+        var ms = pinLockoutRemaining();
+        if (!ms) return '';
+        var s = Math.ceil(ms / 1000);
+        return s >= 60 ? ('مقفول مؤقتًا — جرّب بعد ' + Math.ceil(s / 60) + ' دقيقة') : ('مقفول مؤقتًا — جرّب بعد ' + s + ' ثانية');
+      }
+      /* ---- Fingerprint (WebAuthn platform authenticator) ---- */
+      function bioStored() {
+        try {
+          var v = JSON.parse(localStorage.getItem(BIO_KEY) || 'null');
+          return v && v.credId ? v : null;
+        } catch (e) { return null; }
+      }
+      function bioAvailable() {
+        try {
+          if (!window.PublicKeyCredential || typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function') return Promise.resolve(false);
+          return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function (ok) { return !!ok; }).catch(function () { return false; });
+        } catch (e) { return Promise.resolve(false); }
+      }
+      /* Registration happens only when the user enables it from the
+         lock settings; never auto-registers. The phone shows its own
+         system fingerprint/face dialog — the app builds no fingerprint
+         UI of its own. */
+      function bioRegister() {
+        return bioAvailable().then(function (ok) {
+          if (!ok) { toast('البصمة مش متاحة على الجهاز ده', true); return false; }
+          var s = getSession();
+          var email = (s && s.user && s.user.email) || 'note-user';
+          return navigator.credentials.create({ publicKey: {
+            challenge: randomBytes(32),
+            rp: { name: 'NOTE' },
+            user: { id: randomBytes(16), name: email, displayName: 'NOTE' },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+            authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+            timeout: 60000, attestation: 'none'
+          } }).then(function (cred) {
+            if (!cred || !cred.rawId) throw new Error('no credential');
+            localStorage.setItem(BIO_KEY, JSON.stringify({ credId: b64urlEncode(cred.rawId), createdAt: new Date().toISOString() }));
+            renderPinSettings();
+            toast('اتفعّل فتح بالبصمة');
+            return true;
+          });
+        }).catch(function (err) {
+          toast('تعذّر تفعيل البصمة: ' + (err && err.name ? err.name : 'حاول تاني'), true);
+          return false;
+        });
+      }
+      function bioRemove() {
+        try { localStorage.removeItem(BIO_KEY); } catch (e) {}
+        renderPinSettings();
+        toast('اتلغت البصمة — هتفتح بالرقم السري بس');
+      }
+      /* One biometric attempt. Resolves true only on a system-confirmed
+         unlock. Any failure — unavailable, cancelled, error — resolves
+         false so the caller falls back to PIN. Never retries by itself. */
+      function bioUnlock() {
+        var st = bioStored();
+        if (!st) return Promise.resolve(false);
+        return bioAvailable().then(function (ok) {
+          if (!ok) return false;
+          return navigator.credentials.get({ publicKey: {
+            challenge: randomBytes(32),
+            allowCredentials: [{ type: 'public-key', id: b64urlDecode(st.credId) }],
+            userVerification: 'required', timeout: 60000
+          } }).then(function (cred) { return !!cred; }).catch(function () { return false; });
+        }).catch(function () { return false; });
+      }
+      /* Which lock (if any) greets the user at boot: fingerprint first
+         when enrolled and available, otherwise PIN, otherwise none. */
+      function bootLockMode() {
+        if (bioStored()) {
+          return bioAvailable().then(function (ok) { return ok ? 'bio' : (pinStored() ? 'pin' : null); });
+        }
+        return Promise.resolve(pinStored() ? 'pin' : null);
+      }
+      /* Shared post-unlock step: hide the lock screen, and on boot run
+         the deferred first render + sync exactly once. */
+      function unlockApp() {
+        hidePin();
+        if (bootLocked) {
+          bootLocked = false;
+          bootAfterUnlock();
+        }
+      }
+      function bootAfterUnlock() {
+        renderAll();
+        gateAuth().then(function (ok) { if (ok) loadAll(); processPendingOCR(); });
+      }
+      function bootLock() {
+        return bootLockMode().then(function (mode) {
+          if (!mode) return false;
+          bootLocked = true;
+          if (mode === 'bio') showBio();
+          else showPin('verify');
+          return true;
+        }).catch(function () {
+          if (pinStored()) { bootLocked = true; showPin('verify'); return true; }
+          return false;
+        });
+      }
+      function showBio() {
+        pinMode = 'bio'; pinEntry = '';
+        $('lockTitle').textContent = 'افتح بالبصمة';
+        $('lockSub').textContent = 'المس مستشعر البصمة — أو استخدم الرقم السري';
+        $('lockDots').style.display = 'none';
+        $('lockKeys').style.display = 'none';
+        $('lockHint').style.display = 'none';
+        $('lockUsePin').style.display = '';
+        $('lockBioBtn').style.display = 'none';
+        $('lockCancel').style.display = 'none';
+        $('lockOverlay').style.display = '';
+        /* Exactly one system prompt per boot. A cancel/dismiss falls
+           back to PIN and never re-prompts by itself. */
+        bioUnlock().then(function (ok) {
+          if (pinMode !== 'bio') return; /* user already switched to PIN */
+          if (ok) { toast('اتفتح التطبيق'); unlockApp(); }
+          else showPin('verify');
         });
       }
       function pinLockTexts() {
-        if (pinMode === 'verify') return { title: 'التطبيق مقفول', sub: 'دخل الرقم السري' };
+        if (pinMode === 'verify') {
+          var lt = pinLockoutText();
+          return lt ? { title: 'التطبيق مقفول', sub: lt } : { title: 'التطبيق مقفول', sub: 'دخل الرقم السري' };
+        }
         if (pinMode === 'setup') return pinStep === 0
           ? { title: 'تفعيل القفل', sub: 'اختار رقم سري من 4 أرقام' }
           : { title: 'تفعيل القفل', sub: 'أكد الرقم السري مرة تانية' };
@@ -4870,8 +5198,19 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('lockSub').textContent = t.sub;
         $('lockHint').style.display = 'none';
         $('lockCancel').style.display = mode === 'verify' ? 'none' : '';
+        $('lockDots').style.display = '';
+        $('lockKeys').style.display = '';
+        /* "Use PIN" belongs to the biometric screen only; the fingerprint
+           button appears on the PIN screen when enrolled + available. */
+        $('lockUsePin').style.display = 'none';
+        $('lockBioBtn').style.display = 'none';
         $('lockOverlay').style.display = '';
         updatePinDots();
+        if (mode === 'verify' && bioStored()) {
+          bioAvailable().then(function (ok) {
+            if (ok && pinMode === 'verify') $('lockBioBtn').style.display = '';
+          });
+        }
       }
       function hidePin() { $('lockOverlay').style.display = 'none'; pinMode = null; }
       function updatePinDots() {
@@ -4886,7 +5225,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         box.classList.add('shake');
       }
       function pinPress(d) {
-        if (!pinMode || pinEntry.length >= 4) return;
+        if (!pinMode || pinMode === 'bio' || pinEntry.length >= 4) return;
         pinEntry += d;
         updatePinDots();
         if (pinEntry.length === 4) {
@@ -4900,28 +5239,47 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function pinSubmit(entry) {
         if (pinMode === 'verify' || pinMode === 'remove' || (pinMode === 'change' && pinStep === 0)) {
-          pinCheck(entry).then(function (ok) {
+          if (pinLockoutRemaining() > 0) {
+            pinShake();
+            toast(pinLockoutText(), true);
+            $('lockHint').style.display = '';
+            return Promise.resolve(false);
+          }
+          return pinCheck(entry).then(function (ok) {
             if (!ok) {
               pinWrong++;
+              pinRecordFail();
               pinShake();
               updatePinDots();
-              toast('الرقم غلط — حاول تاني', true);
-              if (pinWrong >= 3) $('lockHint').style.display = '';
-              return;
+              if (pinLockoutRemaining() > 0) {
+                toast('الرقم غلط — ' + pinLockoutText(), true);
+                $('lockHint').style.display = '';
+                var tl = pinLockTexts();
+                $('lockSub').textContent = tl.sub;
+              } else {
+                toast('الرقم غلط — حاول تاني', true);
+                if (pinWrong >= 3) $('lockHint').style.display = '';
+              }
+              return false;
             }
-            if (pinMode === 'verify') { hidePin(); toast('اتفتح التطبيق'); return; }
+            pinClearFails();
+            if (pinMode === 'verify') { toast('اتفتح التطبيق'); unlockApp(); return true; }
             if (pinMode === 'remove') {
               localStorage.removeItem(PIN_KEY);
+              /* Removing the lock removes the fingerprint too: the PIN
+                 is its fallback, and a fingerprint-only lock with no
+                 PIN would trap the user if biometrics ever break. */
+              try { localStorage.removeItem(BIO_KEY); } catch (e) {}
               hidePin(); renderPinSettings(); toast('اتلغى القفل');
-              return;
+              return true;
             }
             pinStep = 1; pinWrong = 0;
             var t = pinLockTexts();
             $('lockTitle').textContent = t.title;
             $('lockSub').textContent = t.sub;
             updatePinDots();
-          }).catch(function (err) { toast(err.message, true); });
-          return;
+            return true;
+          }).catch(function (err) { toast(err.message, true); return false; });
         }
         if (pinMode === 'setup' || (pinMode === 'change' && pinStep >= 1)) {
           var needConfirmStep = pinMode === 'setup' ? 1 : 2;
@@ -4945,11 +5303,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             updatePinDots();
             return;
           }
-          pinSave(entry).then(function () {
+          return pinSave(entry).then(function () {
             hidePin();
             renderPinSettings();
             toast(pinMode === 'setup' ? 'اتفعّل قفل التطبيق' : 'اتغير الرقم السري');
-          }).catch(function (err) { toast(err.message, true); });
+            return true;
+          }).catch(function (err) { toast(err.message, true); return false; });
         }
       }
       function renderPinSettings() {
@@ -4960,6 +5319,23 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('pinSetupBtn').style.display = on ? 'none' : '';
         $('pinChangeBtn').style.display = on ? '' : 'none';
         $('pinRemoveBtn').style.display = on ? '' : 'none';
+        /* Fingerprint: only ever offered when this device/browser can
+           actually do it. It opens the app; it does not encrypt the
+           stored data. */
+        var bio = bioStored();
+        $('bioStatus').textContent = !on
+          ? 'فعّل القفل الأول عشان تضيف البصمة.'
+          : bio
+            ? 'البصمة مفعّلة — افتح التطبيق ببصمتك أو بالرقم السري. البصمة بتفتح التطبيق بس، مش بتشفّر البيانات.'
+            : 'البصمة مش مفعّلة — فعّلها عشان تفتح بالبصمة بدل الرقم.';
+        $('bioSetupBtn').style.display = (on && !bio) ? '' : 'none';
+        $('bioRemoveBtn').style.display = (on && bio) ? '' : 'none';
+        if (on && !bio) {
+          bioAvailable().then(function (ok) {
+            $('bioSetupBtn').style.display = ok ? '' : 'none';
+            if (!ok) $('bioStatus').textContent = 'البصمة مش متاحة على الجهاز أو المتصفح ده.';
+          });
+        }
       }
 
       /* ================= Events ================= */
@@ -5140,6 +5516,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('pinSetupBtn').addEventListener('click', function () { showPin('setup'); });
       $('pinChangeBtn').addEventListener('click', function () { showPin('change'); });
       $('pinRemoveBtn').addEventListener('click', function () { showPin('remove'); });
+      $('bioSetupBtn').addEventListener('click', function () { bioRegister(); });
+      $('bioRemoveBtn').addEventListener('click', function () { bioRemove(); });
+      $('lockUsePin').addEventListener('click', function () { showPin('verify'); });
+      $('lockBioBtn').addEventListener('click', function () { showBio(); });
       $('lockKeys').addEventListener('click', function (ev) {
         var b = ev.target.closest('button[data-k]');
         if (!b) return;
@@ -5231,9 +5611,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       setTxType('expense', false);
       setRecType('expense');
       initCalc();
-      renderAll();
-      gateAuth().then(function (ok) { if (ok) loadAll(); processPendingOCR(); });
-      if (pinStored()) showPin('verify');
+      /* App lock gate: nothing (no data) renders before unlock. When a
+         lock is configured the first render + sync wait for unlockApp();
+         otherwise the app boots straight into the normal flow. */
+      bootLock().then(function (locked) { if (!locked) bootAfterUnlock(); });
     })();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
