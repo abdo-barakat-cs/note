@@ -819,7 +819,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           </div>
           <div class="card">
             <h2>ميزانيات <span id="budgetListMonth"></span></h2>
-            <p class="sub">حدد هدف لكل تصنيف من الصف بتاعه — حد صرف أو هدف توفير</p>
+            <p class="sub">حدد هدف لكل تصنيف من الصف بتاعه — حد صرف أو هدف توفير (هدف التوفير بيتخصم من المتبقي أوتوماتيك)</p>
             <div class="form-actions" style="margin:0 0 .6rem">
               <button class="btn" type="button" id="rolloverBtn">رحّل المتبقي من الشهر اللي فات</button>
             </div>
@@ -2478,7 +2478,13 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var spent = spentByCat(state.month)[cat.name] || 0;
         var b = budgetFor(cat.name, state.month);
         var assigned = b ? num(b.amount) : 0;
-        var avail = assigned - spent;
+        var tgt = withActions ? targetFor(cat.name) : null;
+        /* A savings target is reserved from the budget automatically:
+           writing 100 as the target takes 100 off what is left to
+           spend (المتبقي = المخصص − المصروف − الهدف). A spending
+           limit does not reserve anything — it only caps spending. */
+        var reserved = (tgt && tgt.kind === 'save') ? num(tgt.amount) : 0;
+        var avail = assigned - spent - reserved;
         var pct = assigned > 0 ? (spent / assigned * 100) : (spent > 0 ? 100 : 0);
         var barCls = spent > assigned && assigned >= 0 && spent > 0 ? 'over' : '';
         var acts = '';
@@ -2490,13 +2496,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }
         var tgtCell = '';
         if (withActions) {
-          var tgt = targetFor(cat.name);
           var tgtProg = '';
           if (tgt) {
             if (tgt.kind === 'save') {
-              var saved = Math.max(0, assigned - spent);
+              /* What is actually set aside for the goal is the reserved
+                 amount, but only while the budget still covers it —
+                 spending eats into the reservation first. */
+              var saved = Math.min(num(tgt.amount), Math.max(0, assigned - spent));
               var sp = num(tgt.amount) > 0 ? Math.min(saved / num(tgt.amount) * 100, 100) : 0;
-              tgtProg = '<span>وفّرت ' + esc(money(saved)) + ' من هدف ' + esc(money(num(tgt.amount))) + ' (' + esc(nf.format(Math.round(sp))) + '٪)</span><span class="bar" style="flex:1;min-width:90px"><i class="' + (saved >= num(tgt.amount) ? 'done' : '') + '" style="width:' + sp + '%"></i></span>';
+              tgtProg = '<span>وفّرت ' + esc(money(saved)) + ' من هدف ' + esc(money(num(tgt.amount))) + ' (' + esc(nf.format(Math.round(sp))) + '٪)</span><span class="bar" style="flex:1;min-width:90px"><i class="' + (saved >= num(tgt.amount) ? 'done' : '') + '" style="width:' + sp + '%"></i></span><span style="font-size:.8rem;color:var(--muted)">بيتخصم من المتبقي أوتوماتيك</span>';
             } else {
               var lp = num(tgt.amount) > 0 ? Math.min(spent / num(tgt.amount) * 100, 100) : 0;
               var over = spent > num(tgt.amount);
