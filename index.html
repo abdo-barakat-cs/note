@@ -2417,8 +2417,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('connFix').style.display = 'none';
         return readLocalIntoState().then(function () { return loadReceiptIds(); }).then(function () {
           state.loaded = true;
-          rebuildYearOptions();
-          clampMonthToData();
+          syncMonthPicker();
           refreshWipeBackupUI();
           renderAll();
           updateSyncBadge();
