@@ -3417,34 +3417,39 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return Math.max.apply(null, pool);
         }
         var total = null;
-        var totalWords = /الإجمالي|الإجمالى|المجموع|الصافي|المستحق|الحساب|إجمالي|total|amount due|grand total|net total|total amount/i;
+        var totalWords = /الإجمالي|الإجمالى|المجموع|الصافي|المستحق|الحساب|إجمالي|المبلغ الكلي|المبلغ الإجمالي|المبلغ الاجمالي|الإجمالي الكلي|total|amount due|grand total|net total|total amount/i;
         for (var i = 0; i < lines.length; i++) {
           if (totalWords.test(lines[i])) {
             total = pickTotal(numsOf(lines[i]));
             if (total == null && i + 1 < lines.length) total = pickTotal(numsOf(lines[i + 1]));
+            if (total == null && i - 1 >= 0) total = pickTotal(numsOf(lines[i - 1]));
             if (total != null) break;
           }
         }
-        /* Second chance: a line naming a currency with a number on it. */
+        /* Second chance: a line naming a currency with a number on it.
+           Keep the LAST such line — totals print at the bottom. */
         if (total == null) {
           for (var j = 0; j < lines.length; j++) {
             if (/جنيه|ج\.م|egp|l\.e\.|ر\.س|د\.إ/i.test(lines[j])) {
-              total = pickTotal(numsOf(lines[j]));
-              if (total != null) break;
+              var cand = pickTotal(numsOf(lines[j]));
+              if (cand != null) total = cand;
             }
           }
         }
         /* No confident total -> null. The app must NEVER guess a total from
            the biggest number on the receipt (that was inventing numbers). */
-        var skipWords = /ضريبة|خصم|الباقي|المتبقي|المدفوع|نقدا|نقداً|كاش|فيزا|ماستر|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
+        var skipWords = /ضريبة|خصم|الباقي|المتبقي|المدفوع|المبلغ|نقدا|نقداً|كاش|فيزا|ماستر|أقل قيمة|اقل قيمة|الحد الأدنى|minimum|رقم الفاتورة|رقم الإيصال|رقم الايصال|رقم الطلب|فاتورة رقم|إيصال رقم|receipt no|invoice|order no|tax|discount|change|paid|cash|visa|mastercard/i;
         var items = [];
         lines.forEach(function (l) {
           if (totalWords.test(l) || skipWords.test(l)) return;
-          var m = l.match(/^(.*?)\s+([\d.,]+)\s*$/);
+          var m = l.match(/^(.*?)\s+([\d.,]+)\s*(?:جنيه|ج\.م|EGP|L\.E\.|ر\.س|د\.إ)?\s*$/i);
           if (!m) return;
           var name = cleanItemName(m[1]);
           var price = parseFloat(m[2].replace(/,/g, ''));
           if (!name) return;
+          /* A single Latin word followed by a 5+ digit number is a branch
+             code / reference (e.g. "Alamin 77019"), not something bought. */
+          if (price >= 10000 && !/[\u0600-\u06FF]/.test(name) && !/\s/.test(name)) return;
           if (!isNaN(price) && price > 0 && price < 100000) items.push(name);
         });
         return { total: total, items: items.slice(0, 6) };
