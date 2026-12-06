@@ -1423,7 +1423,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             var db = req.result;
             if (!db.objectStoreNames.contains('backups')) db.createObjectStore('backups', { keyPath: 'id' });
           };
-          req.onsuccess = function () { resolve(req.result); };
+          req.onsuccess = function () {
+            var db = req.result;
+            db.onclose = function () { _wipeDbPromise = null; };
+            db.onversionchange = function () { try { db.close(); } catch (e) {} };
+            resolve(db);
+          };
           req.onerror = function () { reject(req.error || new Error('تعذر فتح نسخة الأمان')); };
         });
         _wipeDbPromise.catch(function () { _wipeDbPromise = null; });
@@ -1506,8 +1511,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (!_dbPromise) return Promise.resolve();
         return _dbPromise.then(function (db) {
           try { db.close(); } catch (e) {}
-          _dbPromise = null;
-        }).catch(function () { _dbPromise = null; });
+          _dbPromise = null; _db = null;
+        }).catch(function () { _dbPromise = null; _db = null; });
       }
       function deleteMainDB() {
         return new Promise(function (resolve) {
@@ -2052,6 +2057,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       var LWW_TABLES = { budgets: true, notes: true }; /* last-write-wins by updated_at on pull */
 
       var _dbPromise = null;
+      var _db = null; /* the live connection behind _dbPromise, so onclose can drop it */
       function idbReq(req) {
         return new Promise(function (resolve, reject) {
           req.onsuccess = function () { resolve(req.result); };
@@ -2070,45 +2076,81 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
             if (!db.objectStoreNames.contains('receipts')) db.createObjectStore('receipts', { keyPath: 'id' });
           };
-          req.onsuccess = function () { resolve(req.result); };
+          req.onsuccess = function () {
+            var db = req.result;
+            _db = db;
+            /* The browser can close this connection out from under us
+               (idle tab, another tab deleting the DB, WebView backgrounding).
+               If the cached promise keeps pointing at the dead connection,
+               every later save/import fails with "The database connection
+               is closing" and the app looks empty. Dropping the cache here
+               makes the next operation reopen the DB instead. */
+            db.onclose = function () { if (_db === db) { _db = null; _dbPromise = null; } };
+            db.onversionchange = function () { try { db.close(); } catch (e) {} };
+            resolve(db);
+          };
           req.onerror = function () { reject(req.error || new Error('تعذر فتح قاعدة البيانات المحلية')); };
         });
-        _dbPromise.catch(function () { _dbPromise = null; });
+        _dbPromise.catch(function () { _dbPromise = null; _db = null; });
         return _dbPromise;
       }
+      /* Run one IndexedDB op; if the connection died under us
+         (InvalidStateError — "The database connection is closing"), drop
+         the cached connection and retry once on a fresh one, instead of
+         failing the user's save/import. Put/get/delete/count are all
+         idempotent by key, so the retry is safe. */
+      function idbRetry(fn) {
+        return fn().catch(function (err) {
+          if (err && err.name === 'InvalidStateError') {
+            _dbPromise = null; _db = null;
+            return fn();
+          }
+          throw err;
+        });
+      }
       function idbPut(store, value) {
-        return openDB().then(function (db) {
-          return new Promise(function (resolve, reject) {
-            var tx = db.transaction(store, 'readwrite');
-            tx.objectStore(store).put(value);
-            tx.oncomplete = function () { resolve(value); };
-            tx.onerror = function () { reject(tx.error || new Error('IndexedDB write failed')); };
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              var tx = db.transaction(store, 'readwrite');
+              tx.objectStore(store).put(value);
+              tx.oncomplete = function () { resolve(value); };
+              tx.onerror = function () { reject(tx.error || new Error('IndexedDB write failed')); };
+            });
           });
         });
       }
       function idbGet(store, key) {
-        return openDB().then(function (db) {
-          return idbReq(db.transaction(store, 'readonly').objectStore(store).get(key));
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return idbReq(db.transaction(store, 'readonly').objectStore(store).get(key));
+          });
         });
       }
       function idbGetAll(store) {
-        return openDB().then(function (db) {
-          return idbReq(db.transaction(store, 'readonly').objectStore(store).getAll());
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return idbReq(db.transaction(store, 'readonly').objectStore(store).getAll());
+          });
         });
       }
       function idbDelete(store, key) {
-        return openDB().then(function (db) {
-          return new Promise(function (resolve, reject) {
-            var tx = db.transaction(store, 'readwrite');
-            tx.objectStore(store).delete(key);
-            tx.oncomplete = function () { resolve(); };
-            tx.onerror = function () { reject(tx.error || new Error('IndexedDB delete failed')); };
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              var tx = db.transaction(store, 'readwrite');
+              tx.objectStore(store).delete(key);
+              tx.oncomplete = function () { resolve(); };
+              tx.onerror = function () { reject(tx.error || new Error('IndexedDB delete failed')); };
+            });
           });
         });
       }
       function idbCount(store) {
-        return openDB().then(function (db) {
-          return idbReq(db.transaction(store, 'readonly').objectStore(store).count());
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return idbReq(db.transaction(store, 'readonly').objectStore(store).count());
+          });
         });
       }
 
