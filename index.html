@@ -279,6 +279,13 @@
       .b-inh { display: block; font-size: .72rem; color: var(--muted); }
       .brow-nums { display: flex; gap: 1.4rem; }
       .b-num .b-val { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .brow-del { }
+      .del-link {
+        background: transparent; border: 0; color: var(--red);
+        font: inherit; font-size: .85rem; font-weight: 600;
+        cursor: pointer; padding: .2rem 0;
+      }
+      .del-link:hover { text-decoration: underline; }
       .bar { height: .5rem; background: var(--chip); border-radius: 99px; overflow: hidden; }
       .bar i { display: block; height: 100%; background: var(--blue); border-radius: 99px; }
       .bar i.over { background: var(--red); }
@@ -624,6 +631,9 @@
           <button type="button" class="icon-btn" id="drawerClose" aria-label="إغلاق القائمة">✕</button>
         </div>
         <nav class="drawer-nav">
+          <button type="button" class="drawer-item" data-goto="daily">
+            <span class="di-ic">💸</span><span class="di-tx">الصرف اليومي</span>
+          </button>
           <button type="button" class="drawer-item" data-goto="remind">
             <span class="di-ic">🔔</span><span class="di-tx">التذكيرات</span><span class="di-badge" id="drawerRemindBadge"></span>
           </button>
@@ -1079,6 +1089,34 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             </form>
             <div id="recMissing" class="empty" style="display:none">جدول المعاملات المتكررة مش متفعل لسه — شغّل ملف supabase-v2-features.sql في Supabase عشان القواعد تشتغل</div>
             <div class="tx-list" id="recList" style="margin-top:.6rem"></div>
+          </div>
+        </div>
+      </section>
+      <section class="view" id="view-daily">
+        <div class="stack">
+          <div class="card">
+            <h2>الصرف اليومي</h2>
+            <p class="sub">سجّل اللي صرفته النهاردة — <span id="dailyDateLabel"></span> — وهيتخصم أوتوماتيك من ميزانية التصنيف لشهر <span id="dailyMonthLabel"></span></p>
+            <form id="dailyForm">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="dailyAmount">المبلغ (ج.م)</label>
+                  <input type="number" id="dailyAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
+                </div>
+                <div class="field">
+                  <label for="dailyCategory">التصنيف</label>
+                  <select id="dailyCategory" required></select>
+                </div>
+                <div class="field wide">
+                  <label for="dailyNote">وصف (اختياري)</label>
+                  <input type="text" id="dailyNote" placeholder="مثال: مواصلات للجامعة" maxlength="200" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button class="btn primary" type="submit">سجّل المصروف</button>
+              </div>
+            </form>
+            <div id="dailyList" style="margin-top:.6rem"></div>
           </div>
         </div>
       </section>
@@ -2209,6 +2247,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         renderBars();
         renderBudgets();
         renderDrawer();
+        renderDaily();
         renderCustomCats();
         renderTxList();
         renderStatement();
@@ -2609,6 +2648,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           '<span class="b-num"><span class="b-lbl">متبقي</span><span class="b-val" style="color:' + (avail < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(avail)) + '</span></span>' +
           '</div>' +
           tgtCell +
+          (eff ? '<div class="brow-del"><button type="button" class="del-link" data-bdel-all="' + esc(cat.name) + '">🗑️ حذف الميزانية دي نهائيًا</button></div>' : '') +
           '</div>';
       }
 
@@ -2621,6 +2661,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('budgetList').querySelectorAll('[data-bdel]').forEach(function (el) {
           el.addEventListener('click', function () {
             askDelete('budget', el.getAttribute('data-bdel'), 'ميزانية تصنيف «' + el.getAttribute('data-bname') + '» لشهر ' + monthLabel(state.month));
+          });
+        });
+        $('budgetList').querySelectorAll('[data-bdel-all]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            askDelete('budgetAll', el.getAttribute('data-bdel-all'), 'ميزانية تصنيف «' + el.getAttribute('data-bdel-all') + '» من كل الشهور');
           });
         });
         $('budgetList').querySelectorAll('[data-tgt-save]').forEach(function (el) {
@@ -2690,6 +2735,20 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           '<p class="sub" style="margin:.2rem 0 .4rem">معاملات ' + esc(monthLabel(state.month)) + ' — ' + nf.format(list.length) + ' معاملة</p>' +
           (list.length ? list.map(txItemHTML).join('') : '<div class="empty">مفيش معاملات مطابقة — جرّب تعديل البحث أو أضف معاملة جديدة</div>');
         bindTxActions($('txList'));
+      }
+
+      /* ---------- Daily spending: quick "what did I spend today" ---------- */
+      function renderDaily() {
+        var today = todayStr();
+        $('dailyDateLabel').textContent = fmtDate(today);
+        $('dailyMonthLabel').textContent = monthLabel(today.slice(0, 7));
+        var list = state.tx.filter(function (t) { return t.type === 'expense' && String(t.trans_date || '').slice(0, 10) === today; })
+          .slice().sort(function (a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
+        var total = list.reduce(function (s, t) { return s + num(t.amount); }, 0);
+        $('dailyList').innerHTML =
+          '<p class="sub" style="margin:.2rem 0 .4rem">صرفت النهاردة ' + esc(money(total)) + ' في ' + nf.format(list.length) + ' مصروف</p>' +
+          (list.length ? list.map(txItemHTML).join('') : '<div class="empty">لسه مفيش مصاريف النهاردة — سجّل أول مصروف فوق</div>');
+        bindTxActions($('dailyList'));
       }
 
       /* Pure statement math (shared by the on-screen statement and the CSV export):
@@ -3028,20 +3087,28 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function doDelete() {
         var p = state.pendingDelete;
         if (!p) return;
-        var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : p.kind === 'rec' ? 'recurring' : p.kind === 'customCat' ? 'custom_categories' : p.kind === 'debt' ? 'debts' : 'notes';
         $('modalBack').className = 'modal-back';
         state.pendingDelete = null;
-        if (p.kind === 'tx') { idbDelete('receipts', p.id).catch(function () {}); delete state.receiptIds[p.id]; }
-        var delReq = dbDelete(table, p.id);
-        if (p.kind === 'customCat') {
-          var cc = state.customCats.filter(function (x) { return String(x.id) === String(p.id); })[0];
-          var tgt = cc ? targetFor(cc.name) : null;
-          if (tgt) delReq = delReq.then(function () { return dbDelete('targets', tgt.id); });
+        var delReq;
+        if (p.kind === 'budgetAll') {
+          /* Final delete: remove this category's budget from EVERY
+             month, so it cannot come back through carry-over. */
+          var rows = state.budgets.filter(function (b) { return b.category === p.id; });
+          delReq = Promise.all(rows.map(function (b) { return dbDelete('budgets', b.id); }));
+        } else {
+          var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : p.kind === 'rec' ? 'recurring' : p.kind === 'customCat' ? 'custom_categories' : p.kind === 'debt' ? 'debts' : 'notes';
+          if (p.kind === 'tx') { idbDelete('receipts', p.id).catch(function () {}); delete state.receiptIds[p.id]; }
+          delReq = dbDelete(table, p.id);
+          if (p.kind === 'customCat') {
+            var cc = state.customCats.filter(function (x) { return String(x.id) === String(p.id); })[0];
+            var tgt = cc ? targetFor(cc.name) : null;
+            if (tgt) delReq = delReq.then(function () { return dbDelete('targets', tgt.id); });
+          }
         }
         delReq.then(function () {
           if (p.kind === 'tx' && String(state.editTxId) === String(p.id)) resetTxForm();
           if (p.kind === 'note' && String(state.editNoteId) === String(p.id)) resetNoteForm();
-          if (p.kind === 'budget') resetBudgetForm();
+          if (p.kind === 'budget' || p.kind === 'budgetAll') resetBudgetForm();
           if (p.kind === 'rec' && String(state.editRecId) === String(p.id)) resetRecForm();
           toast('اتحذفت خلاص');
           return loadAll();
@@ -3078,6 +3145,21 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           .then(function () { busy($('txSubmit'), false); });
       });
       $('txCancel').addEventListener('click', resetTxForm);
+      $('dailyForm').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var amount = num($('dailyAmount').value);
+        if (!(amount > 0)) { toast('اكتب مبلغ صحيح أكبر من صفر', true); return; }
+        var cat = $('dailyCategory').value;
+        busy($('dailyForm').querySelector('[type="submit"]'), true);
+        dbInsert('transactions', { type: 'expense', amount: amount, category: cat, note: $('dailyNote').value.trim(), trans_date: todayStr() })
+          .then(function () {
+            toast('اتسجلت ' + money(amount) + ' على «' + cat + '» واتخصمت من ميزانية الشهر ده');
+            $('dailyAmount').value = '';
+            $('dailyNote').value = '';
+            return loadAll();
+          }).catch(function (err) { toast('الحفظ فشل: ' + err.message, true); })
+          .then(function () { busy($('dailyForm').querySelector('[type="submit"]'), false); });
+      });
       $('segExpense').addEventListener('click', function () { setTxType('expense', false); });
       $('segIncome').addEventListener('click', function () { setTxType('income', false); });
 
@@ -3390,6 +3472,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         fillSelect($('budgetCategory'), expenseCats(), true);
         fillSelect($('txCategory'), state.txType === 'expense' ? expenseCats() : INCOME_CATS, true);
         fillSelect($('recCategory'), state.recType === 'expense' ? expenseCats() : INCOME_CATS, true);
+        fillSelect($('dailyCategory'), expenseCats(), true);
       }
       function renderCustomCats() {
         var sw = $('customCatColors');
