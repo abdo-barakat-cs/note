@@ -1340,6 +1340,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (uid) setOwner(uid);
         toast('أهلاً بيك — بياناتك هتتزامن دلوقتي.');
         loadAll();
+        processPendingOCR();
       }
       function gateAuth() {
         var hashResult = handleAuthHash();
@@ -1386,6 +1387,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         { name: 'أكل وشرب', color: '#e8833a', icon: 'utensils' },
         { name: 'مواصلات', color: '#3a7bd5', icon: 'car' },
         { name: 'تسوق', color: '#8e44ad', icon: 'bag' },
+        { name: 'إلكترونيات', color: '#0288d1', icon: 'tag' },
         { name: 'فواتير', color: '#546e7a', icon: 'receipt' },
         { name: 'صحة', color: '#d6455b', icon: 'heart' },
         { name: 'تعليم', color: '#2e9e6b', icon: 'cap' },
@@ -2613,6 +2615,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       function resetTxForm() {
         state.editTxId = null;
+        txCategoryTouched = false;
+        pendingReceiptOCR = false;
         $('txForm').reset();
         $('txDate').value = todayStr();
         setTxType('expense', false);
@@ -2779,6 +2783,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         req.then(function (res) {
           var savedId = (res && res[0] && res[0].id) || state.editTxId;
           return savePendingReceipt(savedId).then(function () {
+            if (pendingReceiptOCR) markOcrPending(savedId, txCategoryTouched);
             toast(state.editTxId ? 'اتعدلت المعاملة واتحفظت' : 'اتضافت المعاملة واتحفظت');
             resetTxForm();
             return loadAll();
@@ -3301,6 +3306,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       function clearReceiptInput() {
         pendingReceipt = null;
         pendingReceiptRemoved = false;
+        pendingReceiptOCR = false;
         ocrStatus('', false);
         var inp = $('txReceipt');
         if (inp) inp.value = '';
@@ -3345,11 +3351,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           state.receiptIds[txId] = true;
         }).catch(function () {});
       }
-      /* ---------- Receipt OCR: read the total + items off the photo ----------
-         Runs only when online (needs the OCR library from the internet).
-         The photo itself attaches offline as before; OCR just fills the
-         amount + description for the user to confirm before saving. */
+      /* ---------- Receipt OCR: read the total + items + category off the photo ----------
+         Needs the OCR library from the internet. When the photo is attached
+         offline, the receipt is saved with the transaction and OCR runs
+         automatically later (on reconnect / next app start), filling the
+         description and the category. The user always confirms before saving. */
       var _ocrLoading = null;
+      var pendingReceiptOCR = false; /* the form's receipt still needs OCR (was offline) */
+      var txCategoryTouched = false; /* the user picked a category by hand in this form */
+      var _ocrProcessing = false; /* background deferred-OCR guard */
       function loadTesseract() {
         if (window.Tesseract) return Promise.resolve();
         if (_ocrLoading) return _ocrLoading;
@@ -3407,30 +3417,152 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
         return { total: total, items: items.slice(0, 6) };
       }
+      /* Receipt words (Arabic + English) -> expense category. The category
+         with the most word hits in the receipt text wins; null if none hit. */
+      var RECEIPT_CAT_WORDS = [
+        { cat: 'أكل وشرب', words: ['مطعم', 'كشري', 'فول', 'طعمية', 'قهوة', 'كافيه', 'كافى', 'عصير', 'مشروب', 'بيتزا', 'برجر', 'مخبز', 'حلويات', 'فطار', 'غداء', 'عشاء', 'restaurant', 'cafe', 'coffee', 'juice', 'pizza', 'burger', 'bakery', 'food'] },
+        { cat: 'مواصلات', words: ['بنزين', 'وقود', 'أوبر', 'كريم', 'تاكسي', 'تاكسى', 'مترو', 'مواصلات', 'محطة', 'باص', 'أتوبيس', 'uber', 'taxi', 'fuel', 'petrol', 'metro', 'transport', 'gas station'] },
+        { cat: 'تسوق', words: ['ملابس', 'حذاء', 'سوبر ماركت', 'كارفور', 'هايبر', 'ماركت', 'مول', 'shopping', 'clothes', 'shoes', 'supermarket', 'market', 'mall', 'store'] },
+        { cat: 'إلكترونيات', words: ['موبايل', 'لابتوب', 'لاب توب', 'شاحن', 'سماعة', 'سماعات', 'تليفزيون', 'تلفزيون', 'شاشة', 'كيبورد', 'ماوس', 'هاتف', 'ايفون', 'آيفون', 'سامسونج', 'تابلت', 'mobile', 'laptop', 'charger', 'headphone', 'earbud', 'phone', 'iphone', 'samsung', 'tablet', 'screen', 'keyboard', 'mouse'] },
+        { cat: 'فواتير', words: ['كهرباء', 'كهربا', 'مياه', 'غاز', 'إنترنت', 'انترنت', 'تليفون', 'فاتورة', 'فاتوره', 'electricity', 'water', 'internet', 'phone bill', 'bill'] },
+        { cat: 'صحة', words: ['صيدلية', 'صيدليه', 'دواء', 'دكتور', 'مستشفى', 'علاج', 'عيادة', 'pharmacy', 'medicine', 'doctor', 'hospital', 'clinic'] },
+        { cat: 'تعليم', words: ['كتاب', 'مكتبة', 'مكتبه', 'كورس', 'مدرسة', 'جامعة', 'book', 'course', 'school', 'library'] },
+        { cat: 'ترفيه', words: ['سينما', 'لعبة', 'لعبه', 'بلايستيشن', 'فيلم', 'تذكرة', 'تذكره', 'ملاهي', 'cinema', 'game', 'movie', 'ticket', 'playstation'] },
+        { cat: 'سكن', words: ['إيجار', 'ايجار', 'صيانة', 'صيانه', 'سباكة', 'سباكه', 'كهربائي', 'rent', 'maintenance', 'plumb'] }
+      ];
+      function detectReceiptCategory(text) {
+        var t = String(text || '').toLowerCase();
+        if (!t.trim()) return null;
+        var best = null, bestScore = 0;
+        RECEIPT_CAT_WORDS.forEach(function (entry) {
+          var score = 0;
+          entry.words.forEach(function (w) {
+            var lw = String(w).toLowerCase();
+            var idx = t.indexOf(lw);
+            while (idx !== -1) { score++; idx = t.indexOf(lw, idx + lw.length); }
+          });
+          if (score > bestScore) { bestScore = score; best = entry.cat; }
+        });
+        return bestScore > 0 ? best : null;
+      }
+      function setTxCategory(cat) {
+        var sel = $('txCategory');
+        if (!sel || !cat) return false;
+        var opts = sel.querySelectorAll('option');
+        for (var i = 0; i < opts.length; i++) {
+          if (opts[i].value === cat) { sel.value = cat; return true; }
+        }
+        return false;
+      }
+      /* OCR a receipt image (data URL) -> { total, items, text }. Shared by
+         the live form flow and the deferred offline flow below. */
+      function recognizeReceiptDataUrl(dataUrl, quiet) {
+        return loadTesseract().then(function () {
+          return Tesseract.recognize(dataUrl, 'ara+eng', {
+            logger: function (m) {
+              if (!quiet && m && m.status === 'recognizing text') ocrStatus('جارٍ قراءة الإيصال... ' + Math.round((m.progress || 0) * 100) + '٪');
+            }
+          });
+        }).then(function (res) {
+          var text = res && res.data && res.data.text ? res.data.text : '';
+          var parsed = parseReceiptText(text);
+          parsed.text = text;
+          return parsed;
+        });
+      }
+      /* ---------- Deferred OCR: receipts attached while offline ----------
+         Their transaction ids live in localStorage (device-local, no schema
+         change); the photos live in the IndexedDB receipts store. Runs on
+         reconnect and at app start when online. Fills the note when empty
+         and sets the category only when the user did not pick one by hand;
+         never overwrites an amount the user typed. Retries once, then drops. */
+      var OCR_PENDING_KEY = 'note-ocr-pending-v1';
+      function getOcrPending() {
+        try { var v = JSON.parse(localStorage.getItem(OCR_PENDING_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+      }
+      function setOcrPending(list) {
+        try { localStorage.setItem(OCR_PENDING_KEY, JSON.stringify(list || [])); } catch (e) {}
+      }
+      function markOcrPending(txId, catTouched) {
+        if (!txId) return;
+        var list = getOcrPending();
+        if (!list.some(function (p) { return String(p.id) === String(txId); })) {
+          list.push({ id: txId, catTouched: !!catTouched, tries: 0 });
+          setOcrPending(list);
+        }
+      }
+      function processPendingOCR() {
+        if (_ocrProcessing) return Promise.resolve();
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve();
+        var list = getOcrPending();
+        if (!list.length) return Promise.resolve();
+        _ocrProcessing = true;
+        var remaining = [], done = 0, chain = Promise.resolve();
+        list.forEach(function (entry) {
+          chain = chain.then(function () {
+            return idbGet('receipts', entry.id).then(function (rec) {
+              if (!rec || !rec.data) return;
+              return recognizeReceiptDataUrl(rec.data, true).then(function (parsed) {
+                return idbGet('transactions', entry.id).then(function (tx) {
+                  if (!tx) return;
+                  var patch = {};
+                  if ((!tx.note || !String(tx.note).trim()) && parsed.items.length) patch.note = parsed.items.join('، ');
+                  if (tx.type === 'expense' && !entry.catTouched) {
+                    var cat = detectReceiptCategory(parsed.text || '');
+                    if (cat && cat !== tx.category) patch.category = cat;
+                  }
+                  if (Object.keys(patch).length) {
+                    return dbUpdate('transactions', tx.id, patch).then(function () { done++; });
+                  }
+                });
+              }).catch(function () {
+                if ((entry.tries || 0) + 1 < 2) remaining.push({ id: entry.id, catTouched: !!entry.catTouched, tries: (entry.tries || 0) + 1 });
+              });
+            }).catch(function () {});
+          });
+        });
+        return chain.then(function () {
+          setOcrPending(remaining);
+          _ocrProcessing = false;
+          if (done > 0) { toast('اتقرأ ' + done + ' إيصال متأخر واتحدثت بياناتهم'); return loadAll(); }
+        }).catch(function () { _ocrProcessing = false; setOcrPending(remaining); });
+      }
       function runReceiptOCR(file) {
         if (!file) return;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false && typeof Tesseract === 'undefined') {
+          pendingReceiptOCR = true;
+          ocrStatus('مفيش نت دلوقتي — هقرأ الإيصال أوتوماتيك أول ما النت يرجع');
+          return;
+        }
+        pendingReceiptOCR = false;
         ocrStatus('جارٍ قراءة الإيصال...');
         loadTesseract().then(function () {
           return compressReceiptImage(file, 1600);
         }).then(function (dataUrl) {
-          return Tesseract.recognize(dataUrl, 'ara+eng', {
-            logger: function (m) {
-              if (m && m.status === 'recognizing text') ocrStatus('جارٍ قراءة الإيصال... ' + Math.round((m.progress || 0) * 100) + '٪');
-            }
-          });
-        }).then(function (res) {
-          var parsed = parseReceiptText(res && res.data && res.data.text ? res.data.text : '');
+          return recognizeReceiptDataUrl(dataUrl, false);
+        }).then(function (parsed) {
           if (parsed.total) {
             var amt = $('txAmount');
             if (amt && !num(amt.value)) amt.value = parsed.total;
             var note = $('txNote');
             if (note && parsed.items.length && !note.value.trim()) note.value = parsed.items.join('، ');
-            ocrStatus('اتقرأ الإيصال: المبلغ ' + money(parsed.total) + (parsed.items.length ? ' — ' + parsed.items.join('، ') : '') + ' (راجعهم قبل الحفظ)');
+            var catMsg = '';
+            if (state.txType === 'expense' && !txCategoryTouched) {
+              var cat = detectReceiptCategory(parsed.text || '');
+              if (cat && setTxCategory(cat)) catMsg = ' — التصنيف: ' + cat;
+            }
+            ocrStatus('اتقرأ الإيصال: المبلغ ' + money(parsed.total) + (parsed.items.length ? ' — ' + parsed.items.join('، ') : '') + catMsg + ' (راجعهم قبل الحفظ)');
           } else {
             ocrStatus('مقدرتش أقرأ المبلغ من الإيصال — اكتبه بنفسك، والصورة هتترفق عادي');
           }
-        }).catch(function () { ocrStatus('', false); });
+        }).catch(function () {
+          if (typeof Tesseract === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+            pendingReceiptOCR = true;
+            ocrStatus('مقدرتش أحمل قارئ الإيصالات — هحاول تاني أوتوماتيك لما النت يرجع');
+          } else {
+            ocrStatus('مقدرتش أقرأ الإيصال — اكتبه بنفسك، والصورة هتترفق عادي');
+          }
+        });
       }
       function openReceiptViewer(txId) {
         idbGet('receipts', txId).then(function (rec) {
@@ -3632,7 +3764,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('authLogout').addEventListener('click', doLogout);
       $('authPass').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); submitAuth(); } });
       $('authEmail').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('authPass').focus(); } });
-      window.addEventListener('online', function () { syncNow(); });
+      window.addEventListener('online', function () { syncNow(); processPendingOCR(); });
       /* Retry pending outbox ops every 30s, but only while there is something to push. */
       setInterval(function () { if (pendingOutbox > 0) syncNow(); }, 30000);
       $('txSearch').addEventListener('input', debounce(renderTxList, 200));
@@ -3681,6 +3813,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         else pinPress(k);
       });
       $('lockCancel').addEventListener('click', hidePin);
+      $('txCategory').addEventListener('change', function () { txCategoryTouched = true; });
       $('txReceipt').addEventListener('change', function () {
         var f = this.files && this.files[0];
         if (!f) return;
@@ -3752,7 +3885,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       setRecType('expense');
       initCalc();
       renderAll();
-      gateAuth().then(function (ok) { if (ok) loadAll(); });
+      gateAuth().then(function (ok) { if (ok) loadAll(); processPendingOCR(); });
       if (pinStored()) showPin('verify');
     })();
     if ('serviceWorker' in navigator) {
