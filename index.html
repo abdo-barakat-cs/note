@@ -2601,14 +2601,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var barCls = spent > assigned && assigned >= 0 && spent > 0 ? 'over' : '';
         var acts = '';
         if (withActions) {
-          /* Edit/delete act on a real row of THIS month only. A
+          /* Edit acts on a real row of THIS month only. A
              carried-over budget shows "تخصيص" — saving it creates a
              real row for the current month instead of editing the
-             old month's row. */
+             old month's row. There is no per-month delete: the only
+             delete is the final one under the row. */
           var real = !!(eff && !eff.inherited);
           acts = '<span class="row-actions">' +
             '<button type="button" class="icon-btn" data-bedit="' + esc(cat.name) + '">' + (real ? 'تعديل' : 'تخصيص') + '</button>' +
-            (real ? '<button type="button" class="icon-btn del" data-bdel="' + esc(eff.row.id) + '" data-bname="' + esc(cat.name) + '">حذف</button>' : '') +
             '</span>';
         }
         var tgtCell = '';
@@ -2654,14 +2654,16 @@ grant select, insert, update, delete on public.notes to anon;</pre>
 
       function renderBudgets() {
         $('targetMissing').style.display = state.tablesMissing.targets ? '' : 'none';
-        $('budgetList').innerHTML = expenseCats().map(function (c) { return budgetRowHTML(c, true); }).join('');
+        /* Only categories that actually have a budget (this month's own
+           row or a carried-over one) get a row. Deleting a budget
+           finally removes its row from this list completely; adding it
+           again happens through the "تخصيص ميزانية" form above. */
+        var shown = expenseCats().filter(function (c) { return !!effectiveBudget(c.name, state.month); });
+        $('budgetList').innerHTML = shown.length
+          ? shown.map(function (c) { return budgetRowHTML(c, true); }).join('')
+          : '<div class="empty">لسه مفيش ميزانيات لشهر ' + esc(monthLabel(state.month)) + ' — خصّص ميزانية من الفورم فوق</div>';
         $('budgetList').querySelectorAll('[data-bedit]').forEach(function (el) {
           el.addEventListener('click', function () { startEditBudget(el.getAttribute('data-bedit')); });
-        });
-        $('budgetList').querySelectorAll('[data-bdel]').forEach(function (el) {
-          el.addEventListener('click', function () {
-            askDelete('budget', el.getAttribute('data-bdel'), 'ميزانية تصنيف «' + el.getAttribute('data-bname') + '» لشهر ' + monthLabel(state.month));
-          });
         });
         $('budgetList').querySelectorAll('[data-bdel-all]').forEach(function (el) {
           el.addEventListener('click', function () {
@@ -3092,9 +3094,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var delReq;
         if (p.kind === 'budgetAll') {
           /* Final delete: remove this category's budget from EVERY
-             month, so it cannot come back through carry-over. */
+             month, so it cannot come back through carry-over — and
+             remove its target too, so nothing of it lingers. */
           var rows = state.budgets.filter(function (b) { return b.category === p.id; });
-          delReq = Promise.all(rows.map(function (b) { return dbDelete('budgets', b.id); }));
+          var tgtAll = targetFor(p.id);
+          delReq = Promise.all(rows.map(function (b) { return dbDelete('budgets', b.id); }))
+            .then(function () { return tgtAll ? dbDelete('targets', tgtAll.id) : null; });
         } else {
           var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : p.kind === 'rec' ? 'recurring' : p.kind === 'customCat' ? 'custom_categories' : p.kind === 'debt' ? 'debts' : 'notes';
           if (p.kind === 'tx') { idbDelete('receipts', p.id).catch(function () {}); delete state.receiptIds[p.id]; }
