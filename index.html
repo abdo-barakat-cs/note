@@ -2356,7 +2356,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       }
       /* Push outbox ops IN ORDER (seq). A failed op stops the chain so
          later ops keep their order for the next attempt — except ops the
-         server rejects for good (4xx), which are parked aside (see above). */
+         server rejects for good (4xx), which are parked aside and the
+         chain CONTINUES behind them. 403 parks too: it means the server
+         says this row is not mine (live 2026-12-06: a notes upsert 403'd
+         because the row with that id belongs to another account on the
+         server — the local guard above cannot see server ownership, so
+         without parking the 403 the whole queue sat head-blocked at 42
+         ops for hours). A dead session shows up as 401, never 403, so
+         401 still stops the chain (and 408/429 are transient). */
       function pushOutbox() {
         return idbGetAll('outbox').then(function (ops) {
           ops.sort(function (a, b) { return a.seq - b.seq; });
@@ -2381,7 +2388,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               }
               return req.then(function () { return idbDelete('outbox', entry.seq); })
                 .catch(function (err) {
-                  if (err && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 403 && err.status !== 408 && err.status !== 429) {
+                  /* 401 (dead session), 408 and 429 (transient) stop the
+                     chain and get retried; every other 4xx — including
+                     403, "this row belongs to another account" — is
+                     permanent for this op, so park it and keep going. */
+                  if (err && err.status >= 400 && err.status < 500 && err.status !== 401 && err.status !== 408 && err.status !== 429) {
                     return idbDelete('outbox', entry.seq).then(function () { parkDeadOp(entry, err); });
                   }
                   throw err;
