@@ -1111,6 +1111,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                   <label for="dailyNote">وصف (اختياري)</label>
                   <input type="text" id="dailyNote" placeholder="مثال: مواصلات للجامعة" maxlength="200" />
                 </div>
+                <div class="field wide">
+                  <label for="dailyReceipt">إيصال أو فاتورة (اختياري)</label>
+                  <div class="receipt-row">
+                    <input type="file" id="dailyReceipt" accept="image/*" />
+                    <img id="dailyReceiptPrev" alt="معاينة الإيصال" style="display:none" />
+                    <button type="button" class="btn small ghost" id="dailyReceiptRemove" style="display:none">إزالة الصورة</button>
+                    <div id="dailyReceiptOcr" class="ocr-status" style="display:none;flex-basis:100%;font-size:.85rem;color:#8a97a5"></div>
+                  </div>
+                </div>
               </div>
               <div class="form-actions">
                 <button class="btn primary" type="submit">سجّل المصروف</button>
@@ -3157,11 +3166,22 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var cat = $('dailyCategory').value;
         busy($('dailyForm').querySelector('[type="submit"]'), true);
         dbInsert('transactions', { type: 'expense', amount: amount, category: cat, note: $('dailyNote').value.trim(), trans_date: todayStr() })
-          .then(function () {
-            toast('اتسجلت ' + money(amount) + ' على «' + cat + '» واتخصمت من ميزانية الشهر ده');
-            $('dailyAmount').value = '';
-            $('dailyNote').value = '';
-            return loadAll();
+          .then(function (res) {
+            var savedId = (res && res[0] && res[0].id) || null;
+            /* Attach the receipt photo (device-local) to this expense,
+               and queue deferred OCR when it was attached offline. */
+            var saveRec = (savedId && pendingDailyReceipt)
+              ? idbPut('receipts', { id: savedId, data: pendingDailyReceipt }).then(function () { state.receiptIds[savedId] = true; pendingDailyReceipt = null; }).catch(function () {})
+              : Promise.resolve();
+            return saveRec.then(function () {
+              if (savedId && pendingDailyReceiptOCR) markOcrPending(savedId, dailyCategoryTouched);
+              toast('اتسجلت ' + money(amount) + ' على «' + cat + '» واتخصمت من ميزانية الشهر ده');
+              $('dailyAmount').value = '';
+              $('dailyNote').value = '';
+              dailyCategoryTouched = false;
+              clearDailyReceiptInput();
+              return loadAll();
+            });
           }).catch(function (err) { toast('الحفظ فشل: ' + err.message, true); })
           .then(function () { busy($('dailyForm').querySelector('[type="submit"]'), false); });
       });
@@ -3760,8 +3780,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         _ocrLoading.catch(function () { _ocrLoading = null; });
         return _ocrLoading;
       }
-      function ocrStatus(msg, show) {
-        var el = $('txReceiptOcr');
+      function ocrStatus(msg, show, elId) {
+        var el = $(elId || 'txReceiptOcr');
         if (!el) return;
         el.style.display = show === false ? 'none' : '';
         if (msg != null) el.textContent = msg;
@@ -4350,6 +4370,65 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           }
         });
       }
+      /* Daily-spending receipt: same OCR engine as the main form, but
+         filling the daily form's amount / note / category instead.
+         Separate pending flags so the two forms never cross-talk. */
+      var pendingDailyReceipt = null; /* data URL selected in the daily form */
+      var pendingDailyReceiptOCR = false; /* the daily receipt still needs OCR */
+      var dailyCategoryTouched = false; /* the user picked a category by hand here */
+      function clearDailyReceiptInput() {
+        pendingDailyReceipt = null;
+        pendingDailyReceiptOCR = false;
+        ocrStatus('', false, 'dailyReceiptOcr');
+        var inp = $('dailyReceipt');
+        if (inp) inp.value = '';
+        var img = $('dailyReceiptPrev');
+        if (img) { img.src = ''; img.style.display = 'none'; }
+        var btn = $('dailyReceiptRemove');
+        if (btn) btn.style.display = 'none';
+      }
+      function runDailyReceiptOCR(file) {
+        if (!file) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false && typeof Tesseract === 'undefined') {
+          pendingDailyReceiptOCR = true;
+          ocrStatus('مفيش نت دلوقتي — هقرأ الإيصال أوتوماتيك أول ما النت يرجع', true, 'dailyReceiptOcr');
+          return;
+        }
+        pendingDailyReceiptOCR = false;
+        ocrStatus('جارٍ قراءة الإيصال...', true, 'dailyReceiptOcr');
+        loadTesseract().then(function () {
+          return compressReceiptImage(file, 1600);
+        }).then(function (dataUrl) {
+          return recognizeReceiptDataUrl(dataUrl, false);
+        }).then(function (parsed) {
+          if (parsed.total) {
+            var amt = $('dailyAmount');
+            if (amt && !num(amt.value)) amt.value = parsed.total;
+            var note = $('dailyNote');
+            var nt = receiptNoteText(parsed);
+            if (note && nt && !note.value.trim()) note.value = nt;
+            var catMsg = '';
+            if (!dailyCategoryTouched) {
+              var cat = detectReceiptCategory(parsed.text || '');
+              var sel = $('dailyCategory');
+              if (cat && sel && Array.prototype.some.call(sel.options, function (o) { return o.value === cat; })) {
+                sel.value = cat;
+                catMsg = ' — التصنيف: ' + cat;
+              }
+            }
+            ocrStatus('اتقرأ الإيصال: المبلغ ' + money(parsed.total) + (nt ? ' — ' + nt : '') + catMsg + ' (راجعهم قبل الحفظ)', true, 'dailyReceiptOcr');
+          } else {
+            ocrStatus('مقدرتش أقرأ المبلغ من الإيصال — اكتبه بنفسك، والصورة هتترفق عادي', true, 'dailyReceiptOcr');
+          }
+        }).catch(function () {
+          if (typeof Tesseract === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+            pendingDailyReceiptOCR = true;
+            ocrStatus('مقدرتش أحمل قارئ الإيصالات — هحاول تاني أوتوماتيك لما النت يرجع', true, 'dailyReceiptOcr');
+          } else {
+            ocrStatus('مقدرتش أقرأ الإيصال — اكتبه بنفسك، والصورة هتترفق عادي', true, 'dailyReceiptOcr');
+          }
+        });
+      }
       function openReceiptViewer(txId) {
         idbGet('receipts', txId).then(function (rec) {
           if (!rec || !rec.data) { toast('الصورة مش موجودة على الجهاز ده', true); return; }
@@ -4647,6 +4726,19 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         clearReceiptInput();
         pendingReceiptRemoved = true;
       });
+      $('dailyCategory').addEventListener('change', function () { dailyCategoryTouched = true; });
+      $('dailyReceipt').addEventListener('change', function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        runDailyReceiptOCR(f);
+        compressReceiptImage(f).then(function (dataUrl) {
+          pendingDailyReceipt = dataUrl;
+          var img = $('dailyReceiptPrev');
+          img.src = dataUrl; img.style.display = '';
+          $('dailyReceiptRemove').style.display = '';
+        }).catch(function (err) { toast(err.message, true); this.value = ''; }.bind(this));
+      });
+      $('dailyReceiptRemove').addEventListener('click', clearDailyReceiptInput);
       $('imgViewerClose').addEventListener('click', function () { $('imgViewer').style.display = 'none'; $('imgViewerImg').src = ''; });
       $('imgViewer').addEventListener('click', function (ev) {
         if (ev.target === this) { this.style.display = 'none'; $('imgViewerImg').src = ''; }
