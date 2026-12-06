@@ -779,64 +779,6 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <div id="reportBody"></div>
             </div>
           </div>
-          <div class="card" id="remindCard">
-            <h2>تذكيرات</h2>
-            <p class="sub">معاملات متكررة مستحقة قريب — دوس «تم الدفع» عشان تسجلها دلوقتي</p>
-            <div id="remindList"></div>
-          </div>
-          <div class="card" id="debtCard">
-            <h2>ديون وسلف</h2>
-            <p class="sub">فلوس ليك أو عليك عند حد — تتبع بس، مش بتأثر على الرصيد</p>
-            <div class="debt-totals">
-              <div class="debt-total"><span class="k">ليك عند الناس</span><span class="v pos" id="debtToMe">—</span></div>
-              <div class="debt-total"><span class="k">عليك للناس</span><span class="v neg" id="debtIOwe">—</span></div>
-            </div>
-            <form id="debtForm">
-              <div class="form-grid">
-                <div class="field">
-                  <label for="debtPerson">الشخص</label>
-                  <input type="text" id="debtPerson" placeholder="مثال: أحمد" maxlength="80" required />
-                </div>
-                <div class="field">
-                  <label for="debtAmount">المبلغ (ج.م)</label>
-                  <input type="number" id="debtAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
-                </div>
-                <div class="field">
-                  <label>الاتجاه</label>
-                  <div class="seg" role="group" aria-label="اتجاه الدين">
-                    <button type="button" id="debtDirToMe" aria-pressed="true">ليك عند حد</button>
-                    <button type="button" id="debtDirIOwe" aria-pressed="false">عليك لحد</button>
-                  </div>
-                </div>
-                <div class="field">
-                  <label for="debtDue">ميعاد السداد (اختياري)</label>
-                  <input type="date" id="debtDue" />
-                </div>
-                <div class="field wide">
-                  <label for="debtNote">ملاحظة</label>
-                  <input type="text" id="debtNote" placeholder="مثال: سلفة لحد أول الشهر" maxlength="200" />
-                </div>
-              </div>
-              <div class="form-actions">
-                <button class="btn primary" type="submit">إضافة الدين</button>
-              </div>
-            </form>
-            <div id="debtMissing" class="empty" style="display:none">جدول الديون مش متفعل لسه — شغّل ملف supabase-v3-features.sql في Supabase عشان الديون تشتغل</div>
-            <div id="debtList" style="margin-top:.6rem"></div>
-            <details class="debt-settled" id="debtSettledWrap" style="display:none">
-              <summary>السدادات القديمة</summary>
-              <div id="debtSettledList"></div>
-            </details>
-          </div>
-          <div class="card" id="backupCard">
-            <h2>نسخة احتياطية</h2>
-            <p class="sub">صدّر كل بياناتك في ملف واحد أو استرجعها من نسخة قديمة — صور الإيصالات مش بتتصدّر مع النسخة</p>
-            <div class="backup-row">
-              <button class="btn primary" type="button" id="exportBtn">تصدير نسخة احتياطية</button>
-              <button class="btn" type="button" id="importBtn">استيراد نسخة</button>
-              <input type="file" id="importFile" accept="application/json,.json" hidden />
-            </div>
-          </div>
           <div class="card">
             <h2>قفل التطبيق</h2>
             <p class="sub" id="pinStatus">القفل مش مفعّل</p>
@@ -987,51 +929,6 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             </div>
             <div id="stmtWrap"></div>
           </div>
-          <div class="card" id="recCard">
-            <h2>المعاملات المتكررة</h2>
-            <p class="sub">معاملة بتتكرر لوحدها كل شهر في اليوم اللي تحدده — زي الإيجار والاشتراكات</p>
-            <form id="recForm">
-              <div class="form-grid">
-                <div class="field">
-                  <label>النوع</label>
-                  <div class="seg" role="group" aria-label="نوع المعاملة المتكررة">
-                    <button type="button" id="recSegExpense" class="exp" aria-pressed="true">مصروف</button>
-                    <button type="button" id="recSegIncome" class="inc" aria-pressed="false">دخل</button>
-                  </div>
-                </div>
-                <div class="field">
-                  <label for="recAmount">المبلغ (ج.م)</label>
-                  <input type="number" id="recAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
-                </div>
-                <div class="field">
-                  <label for="recCategory">التصنيف</label>
-                  <select id="recCategory" required></select>
-                </div>
-                <div class="field">
-                  <label for="recDay">يوم الشهر (1–31)</label>
-                  <input type="number" id="recDay" min="1" max="31" step="1" inputmode="numeric" placeholder="1" required />
-                </div>
-                <div class="field">
-                  <label for="recRemind">تذكير قبلها بـ</label>
-                  <select id="recRemind">
-                    <option value="1">يوم واحد</option>
-                    <option value="2">يومين</option>
-                    <option value="3">3 أيام</option>
-                  </select>
-                </div>
-                <div class="field wide">
-                  <label for="recNote">وصف المعاملة</label>
-                  <input type="text" id="recNote" placeholder="مثال: إيجار الشقة" maxlength="200" />
-                </div>
-              </div>
-              <div class="form-actions">
-                <button class="btn primary" type="submit" id="recSubmit">حفظ القاعدة</button>
-                <button class="btn ghost" type="button" id="recCancel" style="display:none">إلغاء التعديل</button>
-              </div>
-            </form>
-            <div id="recMissing" class="empty" style="display:none">جدول المعاملات المتكررة مش متفعل لسه — شغّل ملف supabase-v2-features.sql في Supabase عشان القواعد تشتغل</div>
-            <div class="tx-list" id="recList" style="margin-top:.6rem"></div>
-          </div>
         </div>
       </section>
 
@@ -1104,6 +1001,125 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             <div class="form-actions">
               <button class="btn primary" type="button" id="calcUse">استخدام الناتج كمبلغ معاملة</button>
             </div>
+          </div>
+        </div>
+      </section>
+      <section class="view" id="view-remind">
+        <div class="stack">
+          <div class="card" id="remindCard">
+            <h2>تذكيرات</h2>
+            <p class="sub">معاملات متكررة مستحقة قريب — دوس «تم الدفع» عشان تسجلها دلوقتي</p>
+            <div id="remindList"></div>
+          </div>
+        </div>
+      </section>
+      <section class="view" id="view-debt">
+        <div class="stack">
+          <div class="card" id="debtCard">
+            <h2>ديون وسلف</h2>
+            <p class="sub">فلوس ليك أو عليك عند حد — تتبع بس، مش بتأثر على الرصيد</p>
+            <div class="debt-totals">
+              <div class="debt-total"><span class="k">ليك عند الناس</span><span class="v pos" id="debtToMe">—</span></div>
+              <div class="debt-total"><span class="k">عليك للناس</span><span class="v neg" id="debtIOwe">—</span></div>
+            </div>
+            <form id="debtForm">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="debtPerson">الشخص</label>
+                  <input type="text" id="debtPerson" placeholder="مثال: أحمد" maxlength="80" required />
+                </div>
+                <div class="field">
+                  <label for="debtAmount">المبلغ (ج.م)</label>
+                  <input type="number" id="debtAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
+                </div>
+                <div class="field">
+                  <label>الاتجاه</label>
+                  <div class="seg" role="group" aria-label="اتجاه الدين">
+                    <button type="button" id="debtDirToMe" aria-pressed="true">ليك عند حد</button>
+                    <button type="button" id="debtDirIOwe" aria-pressed="false">عليك لحد</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="debtDue">ميعاد السداد (اختياري)</label>
+                  <input type="date" id="debtDue" />
+                </div>
+                <div class="field wide">
+                  <label for="debtNote">ملاحظة</label>
+                  <input type="text" id="debtNote" placeholder="مثال: سلفة لحد أول الشهر" maxlength="200" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button class="btn primary" type="submit">إضافة الدين</button>
+              </div>
+            </form>
+            <div id="debtMissing" class="empty" style="display:none">جدول الديون مش متفعل لسه — شغّل ملف supabase-v3-features.sql في Supabase عشان الديون تشتغل</div>
+            <div id="debtList" style="margin-top:.6rem"></div>
+            <details class="debt-settled" id="debtSettledWrap" style="display:none">
+              <summary>السدادات القديمة</summary>
+              <div id="debtSettledList"></div>
+            </details>
+          </div>
+        </div>
+      </section>
+      <section class="view" id="view-backup">
+        <div class="stack">
+          <div class="card" id="backupCard">
+            <h2>نسخة احتياطية</h2>
+            <p class="sub">صدّر كل بياناتك في ملف واحد أو استرجعها من نسخة قديمة — صور الإيصالات مش بتتصدّر مع النسخة</p>
+            <div class="backup-row">
+              <button class="btn primary" type="button" id="exportBtn">تصدير نسخة احتياطية</button>
+              <button class="btn" type="button" id="importBtn">استيراد نسخة</button>
+              <input type="file" id="importFile" accept="application/json,.json" hidden />
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="view" id="view-rec">
+        <div class="stack">
+          <div class="card" id="recCard">
+            <h2>المعاملات المتكررة</h2>
+            <p class="sub">معاملة بتتكرر لوحدها كل شهر في اليوم اللي تحدده — زي الإيجار والاشتراكات</p>
+            <form id="recForm">
+              <div class="form-grid">
+                <div class="field">
+                  <label>النوع</label>
+                  <div class="seg" role="group" aria-label="نوع المعاملة المتكررة">
+                    <button type="button" id="recSegExpense" class="exp" aria-pressed="true">مصروف</button>
+                    <button type="button" id="recSegIncome" class="inc" aria-pressed="false">دخل</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="recAmount">المبلغ (ج.م)</label>
+                  <input type="number" id="recAmount" min="0" step="0.01" inputmode="decimal" placeholder="0" required />
+                </div>
+                <div class="field">
+                  <label for="recCategory">التصنيف</label>
+                  <select id="recCategory" required></select>
+                </div>
+                <div class="field">
+                  <label for="recDay">يوم الشهر (1–31)</label>
+                  <input type="number" id="recDay" min="1" max="31" step="1" inputmode="numeric" placeholder="1" required />
+                </div>
+                <div class="field">
+                  <label for="recRemind">تذكير قبلها بـ</label>
+                  <select id="recRemind">
+                    <option value="1">يوم واحد</option>
+                    <option value="2">يومين</option>
+                    <option value="3">3 أيام</option>
+                  </select>
+                </div>
+                <div class="field wide">
+                  <label for="recNote">وصف المعاملة</label>
+                  <input type="text" id="recNote" placeholder="مثال: إيجار الشقة" maxlength="200" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button class="btn primary" type="submit" id="recSubmit">حفظ القاعدة</button>
+                <button class="btn ghost" type="button" id="recCancel" style="display:none">إلغاء التعديل</button>
+              </div>
+            </form>
+            <div id="recMissing" class="empty" style="display:none">جدول المعاملات المتكررة مش متفعل لسه — شغّل ملف supabase-v2-features.sql في Supabase عشان القواعد تشتغل</div>
+            <div class="tx-list" id="recList" style="margin-top:.6rem"></div>
           </div>
         </div>
       </section>
@@ -2900,11 +2916,6 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         switchView('budget');
         loadAll();
       }
-      function scrollToCard(id) {
-        setDrawerOpen(false);
-        var el = document.getElementById(id);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
 
       function startEditTx(id) {
         var t = state.tx.filter(function (x) { return String(x.id) === String(id); })[0];
@@ -4524,11 +4535,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') setDrawerOpen(false); });
       document.querySelectorAll('.drawer-item[data-goto]').forEach(function (b) {
         b.addEventListener('click', function () {
-          var g = b.getAttribute('data-goto');
-          if (g === 'remind') { switchView('overview'); scrollToCard('remindCard'); }
-          else if (g === 'rec') { switchView('tx'); scrollToCard('recCard'); }
-          else if (g === 'debt') { switchView('overview'); scrollToCard('debtCard'); }
-          else if (g === 'backup') { switchView('overview'); scrollToCard('backupCard'); }
+          /* Each drawer item opens its own dedicated view (tab) and
+             closes the drawer — the sections live only there now,
+             not on the main overview page. */
+          setDrawerOpen(false);
+          switchView(b.getAttribute('data-goto'));
         });
       });
       $('drawerMonths').addEventListener('click', function (ev) {
