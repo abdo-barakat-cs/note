@@ -766,6 +766,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               <button class="btn" id="bioSetupBtn" type="button" style="display:none">فعّل فتح بالبصمة</button>
               <button class="btn danger" id="bioRemoveBtn" type="button" style="display:none">إلغاء البصمة</button>
             </div>
+            <div class="field" id="lockTimeoutRow" style="display:none; margin-top:.6rem">
+              <label for="lockTimeoutSel">القفل التلقائي بعد الخروج من التطبيق</label>
+              <select id="lockTimeoutSel">
+                <option value="5">5 ثواني</option>
+                <option value="10">10 ثواني</option>
+                <option value="30">30 ثانية</option>
+                <option value="60">دقيقة</option>
+              </select>
+            </div>
             <p class="sub">البصمة والرقم السري بيفتحوا التطبيق بس — البيانات نفسها مش متشفرة على الجهاز.</p>
           </div>
         </div>
@@ -5272,6 +5281,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          the deferred first render + sync exactly once. */
       function unlockApp() {
         hidePin();
+        lockClearHiddenAt();
         if (bootLocked) {
           bootLocked = false;
           bootAfterUnlock();
@@ -5293,6 +5303,64 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           return false;
         });
       }
+      /* ---- Auto-lock after leaving the app ----
+         When the app goes to the background (tab switch, home
+         button, screen lock), remember when it left. When it comes
+         back, if it was away for at least the chosen delay (5s /
+         10s / 30s / 1min, default 30s), show the lock screen
+         again. Returning sooner leaves the app unlocked. The
+         timestamp also lives in localStorage so a page restored
+         from the back-forward cache (where the script does not
+         re-run) still relocks. A fresh boot always shows the lock
+         screen anyway, so the stored stamp is cleared at load and
+         on every successful unlock, and a stale stamp can never
+         relock the app right after unlocking it. */
+      var LOCK_TIMEOUT_KEY = 'note-lock-timeout-v1';
+      var LOCK_HIDDEN_AT_KEY = 'note-lock-hidden-at-v1';
+      var LOCK_TIMEOUT_OPTIONS = [5, 10, 30, 60];
+      var LOCK_TIMEOUT_DEFAULT = 30;
+      var lockHiddenAt = 0;
+      function lockTimeoutSec() {
+        var v = parseInt(localStorage.getItem(LOCK_TIMEOUT_KEY) || '', 10);
+        return LOCK_TIMEOUT_OPTIONS.indexOf(v) >= 0 ? v : LOCK_TIMEOUT_DEFAULT;
+      }
+      function lockClearHiddenAt() {
+        lockHiddenAt = 0;
+        try { localStorage.removeItem(LOCK_HIDDEN_AT_KEY); } catch (e) {}
+      }
+      function lockNoteHidden() {
+        if (!pinStored() || pinMode !== null) return; /* no lock enrolled, or the lock screen is already up */
+        lockHiddenAt = Date.now();
+        try { localStorage.setItem(LOCK_HIDDEN_AT_KEY, String(lockHiddenAt)); } catch (e) {}
+      }
+      function lockNoteVisible() {
+        var at = lockHiddenAt;
+        if (!at) {
+          try { at = parseInt(localStorage.getItem(LOCK_HIDDEN_AT_KEY) || '0', 10) || 0; } catch (e) { at = 0; }
+        }
+        lockClearHiddenAt();
+        if (!at || !pinStored() || pinMode !== null) return;
+        if (Date.now() - at >= lockTimeoutSec() * 1000) relockApp();
+      }
+      function relockApp() {
+        /* Re-show the lock screen mid-session (fingerprint first
+           when enrolled, else PIN). Unlike bootLock, this must NOT
+           set bootLocked: unlockApp() then just hides the screen,
+           without re-running the boot render/sync. */
+        bootLockMode().then(function (mode) {
+          if (pinMode !== null) return; /* already showing (e.g. the user switched screens) */
+          if (mode === 'bio') showBio();
+          else if (mode === 'pin') showPin('verify');
+        }).catch(function () {
+          if (pinStored() && pinMode === null) showPin('verify');
+        });
+      }
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) lockNoteHidden(); else lockNoteVisible();
+      });
+      window.addEventListener('pagehide', lockNoteHidden);
+      window.addEventListener('pageshow', lockNoteVisible);
+      lockClearHiddenAt(); /* a stamp from a previous session must not relock a fresh boot */
       function showBio() {
         pinMode = 'bio'; pinEntry = '';
         $('lockTitle').textContent = 'افتح بالبصمة';
@@ -5473,6 +5541,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             : 'البصمة مش مفعّلة — فعّلها عشان تفتح بالبصمة بدل الرقم.';
         $('bioSetupBtn').style.display = (on && !bio) ? '' : 'none';
         $('bioRemoveBtn').style.display = (on && bio) ? '' : 'none';
+        /* Auto-lock delay: only meaningful while a lock is enrolled. */
+        $('lockTimeoutRow').style.display = on ? '' : 'none';
+        if (on) $('lockTimeoutSel').value = String(lockTimeoutSec());
         if (on && !bio) {
           bioAvailable().then(function (ok) {
             $('bioSetupBtn').style.display = ok ? '' : 'none';
@@ -5661,6 +5732,13 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('pinRemoveBtn').addEventListener('click', function () { showPin('remove'); });
       $('bioSetupBtn').addEventListener('click', function () { bioRegister(); });
       $('bioRemoveBtn').addEventListener('click', function () { bioRemove(); });
+      $('lockTimeoutSel').addEventListener('change', function () {
+        var v = parseInt($('lockTimeoutSel').value, 10);
+        if (LOCK_TIMEOUT_OPTIONS.indexOf(v) < 0) v = LOCK_TIMEOUT_DEFAULT;
+        try { localStorage.setItem(LOCK_TIMEOUT_KEY, String(v)); } catch (e) {}
+        $('lockTimeoutSel').value = String(v);
+        toast('القفل التلقائي بعد ' + $('lockTimeoutSel').options[$('lockTimeoutSel').selectedIndex].text);
+      });
       $('lockUsePin').addEventListener('click', function () { showPin('verify'); });
       $('lockBioBtn').addEventListener('click', function () { showBio(); });
       $('lockKeys').addEventListener('click', function (ev) {
