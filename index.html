@@ -1066,7 +1066,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         <div class="stack">
           <div class="card" id="debtCard">
             <h2>ديون وسلف</h2>
-            <p class="sub">فلوس ليك أو عليك عند حد — تتبع بس، مش بتأثر على الرصيد. لو السلف والديون المفتوحة زادت عن 4 أشخاص هتتحول أوتوماتيك لجدولين: جدول السلف وجدول الدين</p>
+            <p class="sub">فلوس ليك أو عليك عند حد — تتبع بس، مش بتأثر على الرصيد. من أول شخص هتلاقي جدولين: جدول السلف وجدول الدين، مترتبين من الأحدث فوق للأقدم تحت</p>
             <div class="debt-totals">
               <div class="debt-total"><span class="k">ليك عند الناس</span><span class="v pos" id="debtToMe">—</span></div>
               <div class="debt-total"><span class="k">عليك للناس</span><span class="v neg" id="debtIOwe">—</span></div>
@@ -4752,22 +4752,21 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          stay inside their table, dimmed. At 4 or fewer open entries the
          original card view is kept. The entry date (تاريخ السلفة/الدين)
          is stored in created_at — no schema change. */
-      var DEBT_TABLE_THRESHOLD = 4;
-      function debtTableMode(openCount) { return openCount > DEBT_TABLE_THRESHOLD; }
+      /* Tables from the very first person, either direction. */
+      function debtTableMode(totalCount) { return totalCount > 0; }
       function debtDateYMD(d) {
         if (!d || !d.created_at) return '';
         var dt = new Date(d.created_at);
         if (isNaN(dt.getTime())) return String(d.created_at).slice(0, 10);
         return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
       }
-      /* Table order: open first, then settled; oldest date first inside
-         each group, numbered 1..n in that order per table. */
+      /* Table order: newest at the top, oldest at the bottom,
+         numbered 1..n in that order per table. */
       function sortDebtsForTable(list) {
         return list.slice().sort(function (a, b) {
-          if (!!a.settled !== !!b.settled) return a.settled ? 1 : -1;
           var da = debtDateYMD(a), db = debtDateYMD(b);
-          if (da !== db) return da < db ? -1 : 1;
-          return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+          if (da !== db) return da > db ? -1 : 1;
+          return String(b.created_at || '').localeCompare(String(a.created_at || ''));
         });
       }
       function setDebtDir(dir) {
@@ -4843,7 +4842,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
         }
         var wrap = $('debtSettledWrap');
-        if (debtTableMode(open.length)) {
+        if (debtTableMode(state.debts.length)) {
           /* Two tables; settled rows live inside their table, so the
              separate settled details stays hidden (no duplication). */
           list.innerHTML =
