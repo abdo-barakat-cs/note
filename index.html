@@ -641,7 +641,7 @@
             <select id="yearSel" aria-label="السنة"></select>
           </div>
           <span class="spacer"></span>
-          <span class="sync-badge" id="syncBadge" style="display:none">⏳ في تغييرات لسه ما اترفعتش للسحابة — لو قفلت التطبيق قبل ما النت يرجع هتضيع</span>
+          <span class="sync-badge" id="syncBadge" style="display:none">⏳ في تغييرات لسه مرفعتش — هتترفع لما النت يرجع</span>
           <button class="btn on-navy" id="quickAddBtn" type="button">+ إضافة معاملة</button>
           <button class="btn on-navy" id="accountBtn" type="button">تسجيل دخول</button>
         </div>
@@ -693,7 +693,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       </div>
 
       <div class="auth-banner" id="authBanner" style="display:none">
-        <span>سجّل دخول عشان بياناتك تنزل من السحابة.</span>
+        <span>هي معالجة تسجيل الدخول لحفظ بياناتك بس.</span>
         <button class="btn primary" id="authBannerLogin" type="button">تسجيل دخول</button>
       </div>
 
@@ -794,7 +794,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 <option value="60">دقيقة</option>
               </select>
             </div>
-            <p class="sub">البصمة والرقم السري بيفتحوا التطبيق بس — بياناتك على السحابة ومش متخزنة على الجهاز أصلًا.</p>
+            <p class="sub">البصمة والرقم السري بيفتحوا التطبيق بس — البيانات نفسها مش متشفرة على الجهاز.</p>
           </div>
         </div>
       </section>
@@ -1073,7 +1073,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         <div class="stack">
           <div class="card" id="backupCard">
             <h2>نسخة احتياطية</h2>
-            <p class="sub">بياناتك وصور إيصالاتك على السحابة بس، ومفيش نسخة على الجهاز. التصدير بينزل ملف واحد فيه كل حاجة بما فيها صور الإيصالات، والاستيراد بيرفعها للسحابة تاني</p>
+            <p class="sub">بياناتك على الجهاز وبتتزامن مع السحابة، وصور الإيصالات كمان. التصدير بينزل ملف واحد فيه كل حاجة بما فيها صور الإيصالات</p>
             <div class="backup-row">
               <button class="btn primary" type="button" id="exportBtn">تصدير نسخة احتياطية</button>
               <button class="btn" type="button" id="importBtn">استيراد نسخة</button>
@@ -1216,7 +1216,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           <button type="button" data-k="0">0</button>
           <button type="button" data-k="back" class="fn">⌫</button>
         </div>
-        <div class="lock-hint" id="lockHint" style="display:none">نسيت الرقم؟ امسح بيانات الموقع من إعدادات المتصفح — بياناتك على السحابة وهتنزل تاني لما تفتح التطبيق وتسجل دخول.</div>
+        <div class="lock-hint" id="lockHint" style="display:none">نسيت الرقم؟ امسح بيانات التطبيق من إعدادات المتصفح (مسح بيانات الموقع) — بياناتك هترجع من السيرفر لما تفتح التطبيق تاني وتتصل بالإنترنت.</div>
         <button class="btn ghost lock-bio" id="lockBioBtn" type="button" style="display:none">👆 افتح بالبصمة</button>
         <button class="btn ghost lock-bio" id="lockUsePin" type="button" style="display:none">استخدم الرقم السري بدل البصمة</button>
         <button class="btn ghost lock-cancel" id="lockCancel" type="button" style="display:none">إلغاء</button>
@@ -1329,9 +1329,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          Supabase Auth over plain REST (no extra library, the app stays a
          single file). The access token is sent as the Bearer token, so
          PostgREST runs as `authenticated` and RLS only ever returns the
-         signed-in user's own rows. Cloud-only: nothing is stored on
-         the device except this saved session (and the PIN/fingerprint
-         lock), so without a session the login screen always shows. */
+         signed-in user's own rows. The app stays offline-first: without a
+         session it still shows local data (with a login banner); only a
+         fresh device with no local data shows the login screen. */
       var AUTH_KEY = 'note-session-v1';
       var OWNER_KEY = 'note-owner-v1';
       function getSession() {
@@ -1421,10 +1421,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (uid) row.user_id = uid;
         return row;
       }
-      /* Claim RAM rows for the signed-in account: any in-memory row
-         with no owner yet is stamped with this user's id and queued
-         to upload as theirs. Legacy on-device data is handled by
-         migrateLegacyLocalData, not here. */
+      /* Claim local data for the signed-in account: every row on this
+         device that has no owner yet (written while logged out, or
+         synced before accounts existed) is stamped with this user's id
+         and queued to upload as theirs. This is what makes the binding
+         automatic — any email that signs in here gets its data linked
+         to it, on login, with no manual step. Runs on every login and
+         on every app start with a session. The server side already
+         guarantees no NEW unowned rows can appear (RLS WITH CHECK
+         rejects any insert whose user_id is not the sender's id). */
       function claimLocalData() {
         var uid = currentUserId();
         if (!uid) return Promise.resolve();
@@ -1447,248 +1452,199 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
         return chain;
       }
-      /* ---------- One-time legacy migration (cloud-only) ----------
-         Older versions kept data in IndexedDB ('note-db' +
-         'note-wipe-backup') and a few localStorage keys. On the first
-         signed-in boot after this update, that data is uploaded to
-         the cloud (tables via PostgREST upserts, receipts to Storage)
-         and the on-device copies are then deleted. Idempotent:
-         upserts and storage uploads can safely re-run. Local data is
-         deleted ONLY after every upload succeeds, and rows belonging
-         to a DIFFERENT account are never uploaded to this account
-         and never deleted — they stay for that account's own login
-         to migrate. */
+      /* ---------- Wipe safety net (separate IndexedDB) ----------
+         The wipe backup lives in its OWN database ('note-wipe-backup'),
+         so deleting the main database can never take the backup with
+         it, and it is not capped like localStorage. The old
+         localStorage key is still READ as a legacy fallback for one
+         restore, then deleted. */
       var WIPE_DB_NAME = 'note-wipe-backup';
-      var LEGACY_DATA_KEYS = ['note-dead-ops-v1', 'note-ocr-pending-v1', 'note-sync-last-error-v1', 'note-wipe-backup-v1'];
-      function deleteLegacyDb(name) {
+      var _wipeDbPromise = null;
+      function openWipeDB() {
+        if (_wipeDbPromise) return _wipeDbPromise;
+        _wipeDbPromise = new Promise(function (resolve, reject) {
+          var req = indexedDB.open(WIPE_DB_NAME, 1);
+          req.onupgradeneeded = function () {
+            var db = req.result;
+            if (!db.objectStoreNames.contains('backups')) db.createObjectStore('backups', { keyPath: 'id' });
+          };
+          req.onsuccess = function () {
+            var db = req.result;
+            db.onclose = function () { _wipeDbPromise = null; };
+            db.onversionchange = function () { try { db.close(); } catch (e) {} };
+            resolve(db);
+          };
+          req.onerror = function () { reject(req.error || new Error('تعذر فتح نسخة الأمان')); };
+        });
+        _wipeDbPromise.catch(function () { _wipeDbPromise = null; });
+        return _wipeDbPromise;
+      }
+      function saveWipeBackup(dump) {
+        return openWipeDB().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction('backups', 'readwrite');
+            tx.objectStore('backups').put({ id: 'latest', ts: dump.ts, owner: dump.owner || '', data: dump.data, skippedReceipts: dump.skippedReceipts || [] });
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { reject(tx.error || new Error('تعذر حفظ نسخة الأمان')); };
+          });
+        });
+      }
+      function readLegacyWipeBackup() {
+        try {
+          var raw = localStorage.getItem('note-wipe-backup-v1');
+          if (!raw) return null;
+          var parsed = JSON.parse(raw);
+          if (!parsed || !parsed.data) return null;
+          return { id: 'latest', ts: parsed.ts || '', owner: parsed.owner || '', data: parsed.data, legacy: true, skippedReceipts: parsed.skippedReceipts || [] };
+        } catch (e) { return null; }
+      }
+      function readWipeBackup() {
+        return openWipeDB().then(function (db) {
+          return idbReq(db.transaction('backups', 'readonly').objectStore('backups').get('latest'));
+        }).then(function (rec) {
+          return rec || readLegacyWipeBackup();
+        }).catch(function () { return readLegacyWipeBackup(); });
+      }
+      function deleteWipeBackup() {
+        var p = openWipeDB().then(function (db) {
+          return new Promise(function (resolve) {
+            var tx = db.transaction('backups', 'readwrite');
+            tx.objectStore('backups').delete('latest');
+            tx.oncomplete = function () { resolve(); };
+            tx.onerror = function () { resolve(); };
+          });
+        }).catch(function () {});
+        try { localStorage.removeItem('note-wipe-backup-v1'); } catch (e) {}
+        return p;
+      }
+      function deleteWipeDB() {
         return new Promise(function (resolve) {
           var del;
-          try { del = indexedDB.deleteDatabase(name); } catch (e) { resolve(); return; }
+          try { del = indexedDB.deleteDatabase(WIPE_DB_NAME); } catch (e) { resolve(); return; }
           del.onsuccess = del.onerror = del.onblocked = function () { resolve(); };
         });
       }
-      function deleteMainDB() { return deleteLegacyDb(DB_NAME); }
-      function deleteWipeDB() { return deleteLegacyDb(WIPE_DB_NAME); }
-      function closeMainDB() { return Promise.resolve(); } /* RAM store: no connection to close */
-      /* No wipe backup is kept on the device anymore — the cloud is
-         the backup. These stubs keep old call sites working. */
-      function readWipeBackup() { return Promise.resolve(null); }
-      function deleteWipeBackup() {
-        try { localStorage.removeItem('note-wipe-backup-v1'); } catch (e) {}
-        return deleteWipeDB();
-      }
-      function legacyDbExists(name) {
-        if (typeof indexedDB === 'undefined') return Promise.resolve(false);
-        if (!indexedDB.databases) return Promise.resolve(null); /* unknown: read attempt decides */
-        return indexedDB.databases().then(function (list) {
-          return (list || []).some(function (d) { return d && d.name === name; });
-        }).catch(function () { return null; });
-      }
-      /* Read every store of a legacy database, then close it. Opening
-         a missing database creates an empty one; the caller deletes
-         it afterwards either way (on success / when it was empty). */
-      function readLegacyDb(name) {
-        return legacyDbExists(name).then(function (exists) {
-          if (exists === false) return null;
-          return new Promise(function (resolve, reject) {
-            var req;
-            try { req = indexedDB.open(name); } catch (e) { reject(e); return; }
-            req.onerror = function () { reject(req.error || new Error('تعذر قراءة البيانات القديمة')); };
-            req.onsuccess = function () {
-              var db = req.result;
-              var names = [];
-              for (var i = 0; i < db.objectStoreNames.length; i++) names.push(db.objectStoreNames[i]);
-              var out = {};
-              var chain = Promise.resolve();
-              names.forEach(function (store) {
-                chain = chain.then(function () {
-                  return idbReq(db.transaction(store, 'readonly').objectStore(store).getAll())
-                    .then(function (rows) { out[store] = rows || []; });
-                });
-              });
-              chain.then(function () { try { db.close(); } catch (e) {} resolve(out); })
-                .catch(function (err) { try { db.close(); } catch (e) {} reject(err); });
-            };
+      /* Build the wipe dump: all tables + outbox + parked dead-letter
+         ops + receipt photos (blobs only while the total stays under
+         ~1 MB, so the dump itself stays small; skipped receipt ids
+         are recorded so the restore can say so). */
+      function buildWipeDump(owner) {
+        var dump = { ts: new Date().toISOString(), owner: owner || '', data: {}, skippedReceipts: [] };
+        var chain = Promise.resolve();
+        TABLES.concat(['tombstones', 'outbox']).forEach(function (t) {
+          chain = chain.then(function () {
+            return idbGetAll(t).catch(function () { return []; }).then(function (rows) { dump.data[t] = rows || []; });
+          });
+        });
+        return chain.then(function () {
+          dump.data.deadOps = readDeadOps();
+          return idbGetAll('receipts').catch(function () { return []; }).then(function (recs) {
+            var total = 0;
+            dump.data.receipts = [];
+            (recs || []).forEach(function (r) {
+              var sz = (r && r.data) ? String(r.data).length : 0;
+              if (total + sz <= 1000000) { dump.data.receipts.push(r); total += sz; }
+              else dump.skippedReceipts.push(String(r.id));
+            });
+            return dump;
           });
         });
       }
-      function legacyJsonKey(key) {
+      /* Close the cached main-DB connection (a deleteDatabase only
+         completes once every connection is closed). */
+      function closeMainDB() {
+        if (!_dbPromise) return Promise.resolve();
+        return _dbPromise.then(function (db) {
+          try { db.close(); } catch (e) {}
+          _dbPromise = null; _db = null;
+        }).catch(function () { _dbPromise = null; _db = null; });
+      }
+      function deleteMainDB() {
+        return new Promise(function (resolve) {
+          var del;
+          try { del = indexedDB.deleteDatabase(DB_NAME); } catch (e) { resolve(); return; }
+          del.onsuccess = del.onerror = del.onblocked = function () { resolve(); };
+        });
+      }
+      /* Wipe-loop guard: a wipe sets this flag in sessionStorage right
+         before reloading. If the owner STILL mismatches after a wipe,
+         the app must stop and show an error instead of wiping forever.
+         A normal successful login clears the flag. */
+      var WIPE_GUARD_KEY = 'note-wipe-guard-v1';
+      function setWipeGuard() { try { sessionStorage.setItem(WIPE_GUARD_KEY, String(Date.now())); } catch (e) {} }
+      function clearWipeGuard() { try { sessionStorage.removeItem(WIPE_GUARD_KEY); } catch (e) {} }
+      function wipeGuardActive() {
         try {
-          var raw = localStorage.getItem(key);
-          return raw ? JSON.parse(raw) : null;
-        } catch (e) { return null; }
+          var v = sessionStorage.getItem(WIPE_GUARD_KEY);
+          return v ? (Date.now() - parseInt(v, 10) < 60000) : false;
+        } catch (e) { return false; }
       }
-      var _migrationPromise = null;
-      var _migrationUid = null;
-      function migrateLegacyLocalData(prevOwner) {
-        var uid = currentUserId();
-        if (!uid) return Promise.resolve(false);
-        if (_migrationPromise && _migrationUid === uid) return _migrationPromise;
-        _migrationUid = uid;
-        _migrationPromise = doLegacyMigration(uid, prevOwner).then(function (done) {
-          if (!done) _migrationPromise = null; /* allow a retry on next login/boot */
-          return done;
-        }).catch(function (err) {
-          _migrationPromise = null;
-          toast('في بيانات قديمة على الجهاز لسه ما اترفعتش للسحابة — هحاول تاني لما تفتح التطبيق. (' + (err && err.message ? err.message : 'خطأ') + ')', true);
-          return false;
-        });
-        return _migrationPromise;
+      function showWipeLoopError() {
+        setConn('bad', 'مشكلة في تبديل الحساب');
+        var box = $('connError');
+        if (box) {
+          box.className = 'conn-error show';
+          var msg = $('connErrorMsg');
+          if (msg) msg.textContent = 'حصلت مشكلة في تبديل الحساب — التطبيق وقّف المسح عشان ميفضلش يعيد نفسه. امسح بيانات الموقع من إعدادات المتصفح وبعدين سجّل دخول تاني.';
+        }
+        var fix = $('connFix');
+        if (fix) fix.style.display = 'none';
       }
-      function doLegacyMigration(uid, prevOwner) {
-        var ownerKey = (prevOwner !== undefined && prevOwner !== null) ? prevOwner : getOwner();
-        var ownerlessClaimable = !ownerKey || ownerKey === uid;
-        var foreign = false;
-        var migratedAny = false;
-        function rowClaimable(row) {
-          if (row && row.user_id) {
-            if (row.user_id !== uid) { foreign = true; return false; }
-            return true;
-          }
-          if (!ownerlessClaimable) { foreign = true; return false; }
-          return true;
-        }
-        function uploadRows(table, rows) {
-          var claimable = (rows || []).filter(rowClaimable);
-          if (!claimable.length) return Promise.resolve();
-          migratedAny = true;
-          var chain = Promise.resolve();
-          for (var i = 0; i < claimable.length; i += 200) {
-            (function (chunk) {
-              chain = chain.then(function () {
-                var body = chunk.map(function (r) {
-                  var row = copyRow(r);
-                  row.user_id = uid;
-                  if (table === 'targets' && 'active' in row) delete row.active;
-                  return row;
-                });
-                return api(table + '?on_conflict=id', { method: 'POST', body: body, prefer: 'resolution=merge-duplicates,return=minimal' });
-              });
-            })(claimable.slice(i, i + 200));
-          }
-          return chain;
-        }
-        function replayOps(ops) {
-          var sorted = (ops || []).slice().sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
-          var chain = Promise.resolve();
-          sorted.forEach(function (op) {
-            if (!op || !op.table || op.id == null) return;
-            if (op.row && !rowClaimable(op.row)) return;
-            if (!op.row && !ownerlessClaimable) { foreign = true; return; }
-            migratedAny = true;
-            chain = chain.then(function () {
-              if (op.op === 'delete') {
-                return api(op.table + '?id=eq.' + encodeURIComponent(op.id), { method: 'DELETE' });
-              }
-              var row = copyRow(op.row || { id: op.id });
-              row.user_id = uid;
-              if (op.table === 'targets' && 'active' in row) delete row.active;
-              return api(op.table + '?on_conflict=id', { method: 'POST', body: [row], prefer: 'resolution=merge-duplicates,return=minimal' });
-            });
-          });
-          return chain;
-        }
-        function uploadReceipts(recs, txOwnerById) {
-          var chain = Promise.resolve();
-          (recs || []).forEach(function (r) {
-            if (!r || r.id == null || !r.data) return;
-            var txOwner = txOwnerById ? txOwnerById[String(r.id)] : null;
-            if (txOwner && txOwner !== uid) { foreign = true; return; }
-            if (!txOwner && !ownerlessClaimable) { foreign = true; return; }
-            migratedAny = true;
-            chain = chain.then(function () { return uploadReceipt(r.id, r.data); });
-          });
-          return chain;
-        }
-        return Promise.all([readLegacyDb(DB_NAME), readLegacyDb(WIPE_DB_NAME)]).then(function (res) {
-          var main = res[0] || {};
-          var wipe = res[1] || {};
-          var wipeRec = (wipe.backups || []).filter(function (r) { return r && r.id === 'latest'; })[0] || null;
-          if (!wipeRec) {
-            var legacyWipe = legacyJsonKey('note-wipe-backup-v1');
-            if (legacyWipe && legacyWipe.data) wipeRec = { ts: legacyWipe.ts || '', owner: legacyWipe.owner || '', data: legacyWipe.data };
-          }
-          var deadOps = legacyJsonKey('note-dead-ops-v1') || [];
-          var ocrPending = legacyJsonKey('note-ocr-pending-v1') || [];
-          var txOwnerById = {};
-          (main.transactions || []).forEach(function (r) { if (r && r.user_id) txOwnerById[String(r.id)] = r.user_id; });
-          var chain = Promise.resolve();
-          /* Queued + parked ops first (deletes included), then the
-             final table state, then receipt images. */
-          chain = chain.then(function () { return replayOps(main.outbox || []); });
-          chain = chain.then(function () { return replayOps(deadOps); });
-          TABLES.concat(['tombstones']).forEach(function (table) {
-            chain = chain.then(function () { return uploadRows(table, main[table] || []); });
-          });
-          chain = chain.then(function () { return uploadReceipts(main.receipts || [], txOwnerById); });
-          if (wipeRec && wipeRec.data) {
-            if (wipeRec.owner && wipeRec.owner !== uid) {
-              foreign = true;
-            } else if (!wipeRec.owner && !ownerlessClaimable) {
-              foreign = true;
-            } else {
-              TABLES.concat(['tombstones']).forEach(function (table) {
-                chain = chain.then(function () { return uploadRows(table, wipeRec.data[table] || []); });
-              });
-              chain = chain.then(function () { return replayOps(wipeRec.data.deadOps || []); });
-              chain = chain.then(function () { return uploadReceipts(wipeRec.data.receipts || [], txOwnerById); });
-            }
-          }
-          return chain.then(function () {
-            if (foreign) {
-              /* Restore the previous owner marker so ownerless legacy
-                 rows are not mistaken for this account's next boot. */
-              if (ownerKey && ownerKey !== uid) setOwner(ownerKey);
-              toast('في بيانات قديمة على الجهاز تخص حساب تاني — سبتها مكانها عشان صاحبها يرفعها لما يسجل دخول، ومرفعتهاش على حسابك.', true);
-              return false;
-            }
-            /* Everything uploaded: now the device copies go. OCR
-               pendings survive in RAM only for this session. */
-            if (ocrPending.length && ownerlessClaimable && typeof setOcrPending === 'function') {
-              try { setOcrPending(ocrPending); } catch (e) {}
-            }
-            LEGACY_DATA_KEYS.forEach(function (k) {
-              try { localStorage.removeItem(k); } catch (e) {}
-            });
-            return deleteMainDB().then(function () { return deleteWipeDB(); }).then(function () {
-              if (migratedAny) toast('اترفعت بياناتك القديمة من الجهاز للسحابة واتمسحت من الجهاز ✓');
-              return true;
-            });
-          });
-        });
-      }
-      /* Different account on this device: RAM is cleared, the cloud
-         data of the new account loads, and any legacy on-device data
-         of the previous account is left untouched for its owner. */
+      /* Wipe local data and reload — chained, never racing:
+         (1) record the NEW owner first, so the post-reload owner check
+         sees a match instead of wiping again; (2) dump the safety
+         backup into the separate wipe database; (3) close the main
+         DB connection; (4) delete the main database; (5) reload.
+         No blind timer reload anymore. */
       function wipeLocalAndReload(newUid) {
-        clearMemoryStores();
-        if (newUid) setOwner(newUid);
+        if (newUid) setOwner(newUid); else setOwner('');
+        setWipeGuard();
+        var ownerNow = getOwner();
+        buildWipeDump(ownerNow).then(function (dump) {
+          return saveWipeBackup(dump).catch(function () {
+            /* Last-resort fallback only: the old tiny localStorage copy. */
+            try {
+              var s = JSON.stringify({ ts: dump.ts, owner: dump.owner, data: dump.data });
+              if (s.length < 4000000) localStorage.setItem('note-wipe-backup-v1', s);
+            } catch (e) {}
+          });
+        }).catch(function () {}).then(function () {
+          /* The parked dead ops are inside the dump now — the old
+             owner's leftovers must not stay on the device. */
+          try { localStorage.removeItem(DEAD_KEY); } catch (e) {}
+          return closeMainDB();
+        }).then(function () {
+          return deleteMainDB();
+        }).then(function () { location.reload(); })
+          .catch(function () { location.reload(); });
       }
-
       function doLogout() {
-        if ((pendingOutbox > 0 || pendingReceiptCount() > 0 || readDeadOps().length) &&
-            !confirm('في تغييرات لسه ما اترفعتش للسحابة، ولو سجلت خروج دلوقتي هتضيع. متأكد؟')) return;
         var s = getSession();
         if (s && s.access_token) {
           fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + s.access_token } }).catch(function () {});
         }
         clearSession();
-        clearMemoryStores();
-        /* Cloud-only: signing out drops the RAM copy; the data itself
-           lives on the server and comes back at the next login. */
+        /* Signing out only ends the session. The data stays on this
+           phone — it belongs to the signed-in account and is already
+           synced to the cloud, and wiping it here once cost the user
+           unsynced transactions. If a DIFFERENT account signs in next,
+           the owner check (afterLogin/gateAuth) wipes then. */
         location.reload();
       }
       /* Permanent account delete: NO backup — the user asked for
-         everything to be gone. Clears RAM, any legacy on-device
-         databases, and every note-* localStorage key. */
+         everything to be gone. Wipes this phone's database and every
+         note-* localStorage key (session, owner, PIN, wipe backup). */
       function deleteLocalAll() {
         try {
           var keys = [];
           for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
           keys.forEach(function (k) { if (k && k.indexOf('note-') === 0) localStorage.removeItem(k); });
         } catch (e) {}
-        clearMemoryStores();
-        deleteWipeDB()
+        /* The wipe safety backup must go too — a permanent delete
+           leaves nothing behind, not even the safety copy. closeMainDB
+           closes the cached connection first (do NOT null _dbPromise
+           before it — the close needs the reference). */
+        deleteWipeDB().then(function () { return closeMainDB(); })
           .then(function () { return deleteMainDB(); })
           .then(function () { location.reload(); })
           .catch(function () { location.reload(); });
@@ -1707,16 +1663,16 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         btn.disabled = true;
         btn.textContent = 'جارٍ الحذف...';
         deleteAllReceiptObjects().then(function () {
-          return fetch(SB_URL + '/functions/v1/delete-account', {
+        return fetch(SB_URL + '/functions/v1/delete-account', {
           method: 'POST',
           headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + s.access_token, 'Content-Type': 'application/json' },
-            body: '{}'
-          });
+          body: '{}'
         }).then(function (r) {
           return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });
         }).then(function (res) {
           if (!res.ok) throw new Error((res.j && res.j.error) || 'delete failed');
           deleteLocalAll();
+        });
         }).catch(function () {
           btn.disabled = false;
           btn.textContent = 'تأكيد الحذف نهائيًا';
@@ -1760,7 +1716,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         authMode = mode || 'login';
         var s = getSession();
         $('authTitle').textContent = authMode === 'signup' ? 'إنشاء حساب' : authMode === 'forgot' ? 'نسيت كلمة السر' : authMode === 'reset' ? 'كلمة سر جديدة' : authMode === 'account' ? 'حسابي' : 'تسجيل دخول';
-        $('authSub').textContent = authMode === 'signup' ? 'حساب واحد لكل شخص — بياناتك على السحابة لوحدك ومحدش يشوفها، ومفيش حاجة بتتخزن على الجهاز.' : authMode === 'forgot' ? 'هنبعت لك لينك على إيميلك تعمل بيه كلمة سر جديدة.' : authMode === 'reset' ? 'اكتب كلمة سر جديدة لحسابك.' : authMode === 'account' ? '' : 'سجّل دخول عشان بياناتك تنزل من السحابة — مفيش نسخة على الجهاز.';
+        $('authSub').textContent = authMode === 'signup' ? 'حساب واحد لكل شخص — بياناتك هتبقى لوحدك ومحدش يشوفها.' : authMode === 'forgot' ? 'هنبعت لك لينك على إيميلك تعمل بيه كلمة سر جديدة.' : authMode === 'reset' ? 'اكتب كلمة سر جديدة لحسابك.' : authMode === 'account' ? '' : 'سجّل دخول عشان بياناتك تتزامن على كل أجهزتك.';
         $('authEmailField').style.display = (authMode === 'reset' || authMode === 'account') ? 'none' : '';
         $('authPassField').style.display = (authMode === 'account' || authMode === 'forgot') ? 'none' : '';
         $('authPass').placeholder = authMode === 'reset' ? 'كلمة السر الجديدة (٦ حروف على الأقل)' : '٦ حروف على الأقل';
@@ -1842,17 +1798,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         hideAuthBanner();
         updateAccountChip();
         if (owner && uid && owner !== uid) {
-          /* Different account: drop the previous account's RAM copy.
-             Legacy on-device data of that account is left for its
-             owner; migration below only touches this account's. */
+          /* A different account signed in on this device: wipe the
+             previous owner's local data (with a safety backup) instead
+             of showing it — and never wipe twice in a row. */
+          if (wipeGuardActive()) { showWipeLoopError(); return; }
           wipeLocalAndReload(uid);
-        } else if (uid) {
-          setOwner(uid);
+          return;
         }
-        toast('أهلاً بيك — بياناتك هتنزل من السحابة دلوقتي.');
-        migrateLegacyLocalData(owner).then(function () {
-          return claimLocalData().catch(function () {});
-        }).then(function () { loadAll(); processPendingOCR(); });
+        if (uid) setOwner(uid);
+        clearWipeGuard();
+        toast('أهلاً بيك — بياناتك هتتزامن دلوقتي.');
+        claimLocalData().catch(function () {}).then(function () { loadAll(); processPendingOCR(); });
       }
       function gateAuth() {
         var hashResult = handleAuthHash();
@@ -1861,18 +1817,30 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (hashResult === 'reset') { authDismissible = true; showAuth('reset'); return Promise.resolve(false); }
         if (s && s.user && s.user.id) {
           var owner = getOwner();
-          if (owner && owner !== s.user.id) wipeLocalAndReload(s.user.id);
-          else if (!owner) setOwner(s.user.id);
+          if (owner && owner !== s.user.id) {
+            /* Different account on this device (e.g. signed in through
+               an email link): wipe — unless a wipe already happened
+               moments ago, in which case stop and show an error
+               instead of looping forever. */
+            if (wipeGuardActive()) { showWipeLoopError(); return Promise.resolve(false); }
+            wipeLocalAndReload(s.user.id);
+            return Promise.resolve(false);
+          }
+          if (!owner) setOwner(s.user.id);
+          clearWipeGuard();
           hideAuthBanner();
-          return migrateLegacyLocalData(owner).then(function () {
-            return claimLocalData().catch(function () {});
-          }).then(function () { return true; });
+          return claimLocalData().catch(function () {}).then(function () { return true; });
         }
-        /* Cloud-only: no session, no data — login always shows. */
-        clearMemoryStores();
-        authDismissible = false;
-        showAuth('login');
-        return Promise.resolve(false);
+        return readLocalIntoState().then(function () {
+          if (localIsEmpty()) {
+            authDismissible = false;
+            showAuth('login');
+            return false;
+          }
+          authDismissible = true;
+          showAuthBanner();
+          return true;
+        });
       }
 
       /* ================= Categories: icon + color ================= */
@@ -2121,94 +2089,148 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         };
       }
 
-      /* ============ Cloud-only store (RAM only) ============
-         NOTE keeps NO data on the device: every table lives in memory
-         for this page session only and is loaded from Supabase on
-         boot; writes queue in the RAM outbox and push to Supabase
-         promptly. Closing the app discards the RAM copy — the server
-         is the only store. The idb* names/API are kept so the rest of
-         the app is unchanged. Receipts are the one special store:
-         they live in Supabase Storage (see below), cached in RAM. */
-      var DB_NAME = 'note-db'; /* legacy IndexedDB name, migration only */
+      /* ============ Offline-first local store (IndexedDB) ============
+         The local store is the source of truth: every read renders from
+         local first, every write lands locally + queues an outbox op that
+         syncNow() pushes to Supabase when online. api() is only used by
+         the sync engine (push/pull). Remote-side deletions cannot be
+         detected with plain GET (no tombstones), so deletions propagate
+         local -> remote via the outbox only. */
+      var DB_NAME = 'note-db';
+      var DB_VERSION = 3;
       var TABLES = ['transactions', 'budgets', 'notes', 'targets', 'recurring', 'custom_categories', 'debts'];
       /* Real Supabase columns — PostgREST rejects unknown columns. */
       var HAS_CREATED_AT = { transactions: true, notes: true, targets: true, recurring: true, custom_categories: true, debts: true };
+      /* updated_at on ALL tables (v6): cross-device edits need a timestamp
+         everywhere, otherwise a change made on another phone is silently
+         dropped on pull (mergeRemoteRow used to keep the local row). */
       var HAS_UPDATED_AT = { transactions: true, budgets: true, notes: true, targets: true, recurring: true, custom_categories: true, debts: true };
       var LWW_TABLES = { transactions: true, budgets: true, notes: true, targets: true, recurring: true, custom_categories: true, debts: true }; /* last-write-wins by updated_at on pull */
 
-      var MEM_STORES = {};
-      var _memSeq = 0;
-      function memStore(name) {
-        if (!MEM_STORES[name]) MEM_STORES[name] = {};
-        return MEM_STORES[name];
-      }
-      function memClone(v) {
-        if (v == null || typeof v !== 'object') return v;
-        try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
-      }
-      function memKey(store, value) {
-        if (store === 'outbox') {
-          if (value.seq == null) value.seq = ++_memSeq;
-          else if (value.seq > _memSeq) _memSeq = value.seq;
-          return String(value.seq);
-        }
-        return String(value.id);
-      }
-      function clearMemoryStores() {
-        MEM_STORES = {};
-        _memSeq = 0;
-        receiptCache = {};
-        pendingReceiptUploads = {};
-        pendingReceiptDeletes = {};
-        if (typeof state !== 'undefined' && state) state.receiptIds = {};
-      }
-      function idbPut(store, value) {
-        if (store === 'receipts') return uploadReceipt(value.id, value.data).then(function () { return value; });
-        var v = memClone(value);
-        memStore(store)[memKey(store, v)] = v;
-        return Promise.resolve(value);
-      }
-      function idbGet(store, key) {
-        if (store === 'receipts') return downloadReceipt(key);
-        var v = memStore(store)[String(key)];
-        return Promise.resolve(v === undefined ? undefined : memClone(v));
-      }
-      function idbGetAll(store) {
-        if (store === 'receipts') {
-          return Promise.resolve(Object.keys(receiptCache).map(function (id) {
-            return { id: id, data: receiptCache[id] };
-          }));
-        }
-        var s = memStore(store);
-        return Promise.resolve(Object.keys(s).map(function (k) { return memClone(s[k]); }));
-      }
-      function idbDelete(store, key) {
-        if (store === 'receipts') return deleteReceipt(key);
-        delete memStore(store)[String(key)];
-        return Promise.resolve();
-      }
-      function idbCount(store) {
-        if (store === 'receipts') return Promise.resolve(Object.keys(receiptCache).length);
-        return Promise.resolve(Object.keys(memStore(store)).length);
-      }
-      /* Raw IndexedDB request helper — used ONLY by the one-time
-         legacy migration read, never for app data. */
+      var _dbPromise = null;
+      var _db = null; /* the live connection behind _dbPromise, so onclose can drop it */
       function idbReq(req) {
         return new Promise(function (resolve, reject) {
           req.onsuccess = function () { resolve(req.result); };
           req.onerror = function () { reject(req.error || new Error('IndexedDB error')); };
         });
       }
+      function openDB() {
+        if (_dbPromise) return _dbPromise;
+        _dbPromise = new Promise(function (resolve, reject) {
+          var req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = function () {
+            var db = req.result;
+            TABLES.forEach(function (t) {
+              if (!db.objectStoreNames.contains(t)) db.createObjectStore(t, { keyPath: 'id' });
+            });
+            if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
+            if (!db.objectStoreNames.contains('receipts')) db.createObjectStore('receipts', { keyPath: 'id' });
+            /* v3: tombstones record deletions so other devices can apply
+               them on pull. A plain delete only removes the local + server
+               row; without a tombstone the other device keeps its copy
+               and can resurrect it by editing. */
+            if (!db.objectStoreNames.contains('tombstones')) db.createObjectStore('tombstones', { keyPath: 'id' });
+          };
+          req.onsuccess = function () {
+            var db = req.result;
+            _db = db;
+            /* The browser can close this connection out from under us
+               (idle tab, another tab deleting the DB, WebView backgrounding).
+               If the cached promise keeps pointing at the dead connection,
+               every later save/import fails with "The database connection
+               is closing" and the app looks empty. Dropping the cache here
+               makes the next operation reopen the DB instead. */
+            db.onclose = function () { if (_db === db) { _db = null; _dbPromise = null; } };
+            db.onversionchange = function () { try { db.close(); } catch (e) {} };
+            resolve(db);
+          };
+          req.onerror = function () { reject(req.error || new Error('تعذر فتح قاعدة البيانات المحلية')); };
+        });
+        _dbPromise.catch(function () { _dbPromise = null; _db = null; });
+        return _dbPromise;
+      }
+      /* Run one IndexedDB op; if the connection died under us
+         (InvalidStateError — "The database connection is closing"), drop
+         the cached connection and retry once on a fresh one, instead of
+         failing the user's save/import. Put/get/delete/count are all
+         idempotent by key, so the retry is safe. */
+      function idbRetry(fn) {
+        return fn().catch(function (err) {
+          if (err && err.name === 'InvalidStateError') {
+            _dbPromise = null; _db = null;
+            return fn();
+          }
+          throw err;
+        });
+      }
+      function idbPut(store, value) {
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              var tx = db.transaction(store, 'readwrite');
+              tx.objectStore(store).put(value);
+              tx.oncomplete = function () { resolve(value); };
+              tx.onerror = function () { reject(tx.error || new Error('IndexedDB write failed')); };
+            });
+          });
+        });
+      }
+      function idbGet(store, key) {
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return idbReq(db.transaction(store, 'readonly').objectStore(store).get(key));
+          });
+        });
+      }
+      function idbGetAll(store) {
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return idbReq(db.transaction(store, 'readonly').objectStore(store).getAll());
+          });
+        });
+      }
+      function idbDelete(store, key) {
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return new Promise(function (resolve, reject) {
+              var tx = db.transaction(store, 'readwrite');
+              tx.objectStore(store).delete(key);
+              tx.oncomplete = function () { resolve(); };
+              tx.onerror = function () { reject(tx.error || new Error('IndexedDB delete failed')); };
+            });
+          });
+        });
+      }
+      function idbCount(store) {
+        return idbRetry(function () {
+          return openDB().then(function (db) {
+            return idbReq(db.transaction(store, 'readonly').objectStore(store).count());
+          });
+        });
+      }
 
-      /* ---------- Receipt photos: Supabase Storage ----------
-         Private bucket `receipts`, owner-only policies, object path
-         <auth.uid>/<txId>.jpg. Downloaded images are cached in RAM
-         only; nothing is written to the device. Uploads/deletes that
-         fail (offline) stay queued in RAM and retry on sync — the
-         sync badge warns they are lost if the app closes first. */
-      var receiptCache = {};
-      var pendingReceiptUploads = {}; /* txId -> dataUrl, RAM only */
-      var pendingReceiptDeletes = {}; /* txId -> true, RAM only */
+
+      /* ---------- Receipt photos: local-first + Supabase Storage ----------
+         Offline-first like the rest of NOTE: the photo is saved in
+         IndexedDB immediately (works with no internet), then uploaded
+         to the private `receipts` bucket at <auth.uid>/<txId>.jpg when
+         online, automatically on sync / when the connection returns.
+         Photos present in cloud but missing locally (new device) are
+         downloaded into the local store during sync. Deletions remove
+         both copies; a cloud delete that cannot run offline is queued
+         (ids only, in localStorage) and retried on sync, before any
+         download could resurrect the photo. The local photo is never
+         deleted because an upload failed. */
+      var RECEIPT_UPLOADED_KEY = 'note-receipt-uploaded-v1';
+      var RECEIPT_PENDING_DELETES_KEY = 'note-receipt-pending-deletes-v1';
+      function readIdSet(key) {
+        try { var v = JSON.parse(localStorage.getItem(key) || '[]'); var s = {}; (Array.isArray(v) ? v : []).forEach(function (id) { s[String(id)] = true; }); return s; }
+        catch (e) { return {}; }
+      }
+      function writeIdSet(key, set) {
+        try { localStorage.setItem(key, JSON.stringify(Object.keys(set))); } catch (e) {}
+      }
       function receiptPath(txId) {
         var uid = currentUserId();
         return uid ? (uid + '/' + txId + '.jpg') : null;
@@ -2258,34 +2280,43 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           reader.readAsDataURL(blob);
         });
       }
-      function uploadReceipt(txId, dataUrl) {
-        var id = String(txId);
-        if (!dataUrl) return Promise.resolve();
-        receiptCache[id] = dataUrl;
-        if (typeof state !== 'undefined' && state) state.receiptIds[id] = true;
-        delete pendingReceiptDeletes[id];
-        var path = receiptPath(id);
-        if (!path || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
-          pendingReceiptUploads[id] = dataUrl;
-          updateSyncBadge();
-          var e = new Error('الصورة لسه مرفعتش للسحابة');
-          e.pendingReceipt = true;
-          return Promise.reject(e);
+      function listReceiptObjectIds() {
+        var uid = currentUserId();
+        if (!uid) return Promise.resolve([]);
+        var ids = [];
+        function page(offset) {
+          return storageFetch('object/list/receipts', {
+            method: 'POST', contentType: 'application/json',
+            body: JSON.stringify({ prefix: uid + '/', limit: 1000, offset: offset, sortBy: { column: 'name', order: 'asc' } })
+          }).then(function (r) { return r.json(); }).then(function (rows) {
+            rows = Array.isArray(rows) ? rows : [];
+            rows.forEach(function (row) {
+              var name = row && row.name ? String(row.name) : '';
+              if (name.slice(-4) === '.jpg') ids.push(name.slice(0, -4));
+            });
+            if (rows.length < 1000) return ids;
+            return page(offset + 1000);
+          });
         }
+        return page(0);
+      }
+      /* Upload one local receipt; resolves true only when the cloud
+         copy is confirmed. Never touches the local copy. */
+      function uploadReceiptCloud(txId, dataUrl) {
+        var id = String(txId);
+        var path = receiptPath(id);
+        if (!path || !dataUrl) return Promise.resolve(false);
         return storageFetch('object/receipts/' + path, {
           method: 'POST', body: dataUrlToBlob(dataUrl), contentType: 'image/jpeg', upsert: true
         }).then(function () {
-          delete pendingReceiptUploads[id];
-          updateSyncBadge();
-        }).catch(function (err) {
-          pendingReceiptUploads[id] = dataUrl;
-          updateSyncBadge();
-          throw err;
-        });
+          var up = readIdSet(RECEIPT_UPLOADED_KEY); up[id] = true; writeIdSet(RECEIPT_UPLOADED_KEY, up);
+          var del = readIdSet(RECEIPT_PENDING_DELETES_KEY);
+          if (del[id]) { delete del[id]; writeIdSet(RECEIPT_PENDING_DELETES_KEY, del); }
+          return true;
+        }).catch(function () { return false; });
       }
-      function downloadReceipt(txId) {
+      function downloadReceiptCloud(txId) {
         var id = String(txId);
-        if (receiptCache[id]) return Promise.resolve({ id: id, data: receiptCache[id] });
         var path = receiptPath(id);
         if (!path) return Promise.resolve(undefined);
         return storageFetch('object/receipts/' + path).then(function (r) {
@@ -2293,52 +2324,137 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }).then(function (blob) {
           return blobToDataUrl(blob);
         }).then(function (dataUrl) {
-          receiptCache[id] = dataUrl;
+          var up = readIdSet(RECEIPT_UPLOADED_KEY); up[id] = true; writeIdSet(RECEIPT_UPLOADED_KEY, up);
           return { id: id, data: dataUrl };
-        }).catch(function (err) {
-          if (err && (err.status === 400 || err.status === 404)) return undefined;
-          throw err;
-        });
+        }).catch(function () { return undefined; });
       }
-      function deleteReceipt(txId) {
+      /* Delete the cloud copy; queue the id (persisted) if it cannot
+         run now, so sync retries it before downloading anything. */
+      function deleteReceiptCloud(txId) {
         var id = String(txId);
-        delete receiptCache[id];
-        delete pendingReceiptUploads[id];
-        if (typeof state !== 'undefined' && state) delete state.receiptIds[id];
+        var up = readIdSet(RECEIPT_UPLOADED_KEY);
+        if (up[id]) { delete up[id]; writeIdSet(RECEIPT_UPLOADED_KEY, up); }
         var path = receiptPath(id);
-        if (!path) return Promise.resolve();
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          pendingReceiptDeletes[id] = true;
-          updateSyncBadge();
-          return Promise.resolve();
-        }
+        if (!path) return Promise.resolve(true);
         return storageFetch('object/receipts/' + path, { method: 'DELETE' }).then(function () {
-          delete pendingReceiptDeletes[id];
-          updateSyncBadge();
+          var del = readIdSet(RECEIPT_PENDING_DELETES_KEY);
+          if (del[id]) { delete del[id]; writeIdSet(RECEIPT_PENDING_DELETES_KEY, del); }
+          return true;
         }).catch(function (err) {
-          if (err && (err.status === 400 || err.status === 404)) { delete pendingReceiptDeletes[id]; return; }
-          pendingReceiptDeletes[id] = true;
-          updateSyncBadge();
+          if (err && (err.status === 400 || err.status === 404)) {
+            var del = readIdSet(RECEIPT_PENDING_DELETES_KEY);
+            if (del[id]) { delete del[id]; writeIdSet(RECEIPT_PENDING_DELETES_KEY, del); }
+            return true;
+          }
+          var del2 = readIdSet(RECEIPT_PENDING_DELETES_KEY); del2[id] = true; writeIdSet(RECEIPT_PENDING_DELETES_KEY, del2);
+          return false;
         });
       }
-      /* Retry queued receipt uploads/deletes (RAM queue). Resolves
-         true only when nothing is left pending. */
-      function flushPendingReceipts() {
-        var chain = Promise.resolve();
-        Object.keys(pendingReceiptUploads).forEach(function (id) {
-          chain = chain.then(function () {
-            return uploadReceipt(id, pendingReceiptUploads[id]).catch(function () {});
+      /* Save a receipt locally first (offline-safe), then try the
+         cloud upload; syncReceipts() retries anything left over. */
+      function saveReceiptLocal(txId, dataUrl) {
+        var id = String(txId);
+        var up = readIdSet(RECEIPT_UPLOADED_KEY);
+        if (up[id]) { delete up[id]; writeIdSet(RECEIPT_UPLOADED_KEY, up); }
+        var del = readIdSet(RECEIPT_PENDING_DELETES_KEY);
+        if (del[id]) { delete del[id]; writeIdSet(RECEIPT_PENDING_DELETES_KEY, del); }
+        return idbPut('receipts', { id: id, data: dataUrl }).then(function () {
+          if (typeof state !== 'undefined' && state) state.receiptIds[id] = true;
+          updateSyncBadge();
+          if (getSession() && navigator.onLine !== false) return uploadReceiptCloud(id, dataUrl).then(function () { updateSyncBadge(); });
+        });
+      }
+      /* Delete a receipt from device AND cloud (cloud delete queued
+         if offline). */
+      function deleteReceiptEverywhere(txId) {
+        var id = String(txId);
+        if (typeof state !== 'undefined' && state) delete state.receiptIds[id];
+        return idbDelete('receipts', id).catch(function () {}).then(function () {
+          return deleteReceiptCloud(id);
+        }).then(function () { updateSyncBadge(); });
+      }
+      /* Local copy first; if missing locally but present in cloud,
+         download it and keep a local copy for offline viewing. */
+      function getReceipt(txId) {
+        var id = String(txId);
+        return idbGet('receipts', id).then(function (rec) {
+          if (rec && rec.data) return rec;
+          if (!getSession() || navigator.onLine === false) return rec;
+          return downloadReceiptCloud(id).then(function (dl) {
+            if (!dl) return rec;
+            return idbPut('receipts', dl).then(function () {
+              if (typeof state !== 'undefined' && state) state.receiptIds[id] = true;
+              return dl;
+            }).catch(function () { return dl; });
           });
-        });
-        Object.keys(pendingReceiptDeletes).forEach(function (id) {
-          chain = chain.then(function () { return deleteReceipt(id); });
-        });
-        return chain.then(function () {
-          return !Object.keys(pendingReceiptUploads).length && !Object.keys(pendingReceiptDeletes).length;
         });
       }
       function pendingReceiptCount() {
-        return Object.keys(pendingReceiptUploads).length + Object.keys(pendingReceiptDeletes).length;
+        return idbGetAll('receipts').then(function (recs) {
+          var up = readIdSet(RECEIPT_UPLOADED_KEY);
+          var n = Object.keys(readIdSet(RECEIPT_PENDING_DELETES_KEY)).length;
+          (recs || []).forEach(function (r) { if (!up[String(r.id)]) n++; });
+          return n;
+        }).catch(function () { return 0; });
+      }
+      /* Full receipt sync: queued cloud deletes first, then upload
+         local photos the cloud does not have (or whose local copy
+         changed since upload), then download cloud photos missing
+         locally. Best-effort: any failure leaves local data intact
+         and the next sync retries. */
+      var _receiptSyncPromise = null;
+      function syncReceipts() {
+        if (_receiptSyncPromise) return _receiptSyncPromise;
+        if (!getSession() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return Promise.resolve(false);
+        _receiptSyncPromise = (function () {
+          var chain = Promise.resolve();
+          Object.keys(readIdSet(RECEIPT_PENDING_DELETES_KEY)).forEach(function (id) {
+            chain = chain.then(function () { return deleteReceiptCloud(id); });
+          });
+          return chain.then(function () {
+            return Promise.all([idbGetAll('receipts').catch(function () { return []; }), listReceiptObjectIds()]);
+          }).then(function (res) {
+            var locals = res[0] || [], cloudIds = res[1] || [];
+            var cloudSet = {}, localSet = {}, up = readIdSet(RECEIPT_UPLOADED_KEY);
+            cloudIds.forEach(function (id) { cloudSet[String(id)] = true; });
+            locals.forEach(function (r) { localSet[String(r.id)] = true; });
+            var jobs = Promise.resolve();
+            locals.forEach(function (r) {
+              var id = String(r.id);
+              if (!cloudSet[id] || !up[id]) jobs = jobs.then(function () { return uploadReceiptCloud(id, r.data); });
+              else if (!up[id]) { up[id] = true; }
+            });
+            cloudIds.forEach(function (id) {
+              id = String(id);
+              if (!localSet[id]) jobs = jobs.then(function () {
+                return downloadReceiptCloud(id).then(function (dl) {
+                  if (dl) return idbPut('receipts', dl).then(function () { state.receiptIds[id] = true; }).catch(function () {});
+                });
+              });
+            });
+            return jobs.then(function () {
+              /* Merge, never overwrite: uploads during this sync
+                 already recorded themselves in the stored set. */
+              var merged = readIdSet(RECEIPT_UPLOADED_KEY);
+              Object.keys(up).forEach(function (id) { merged[id] = true; });
+              writeIdSet(RECEIPT_UPLOADED_KEY, merged);
+              return loadReceiptIds();
+            });
+          }).then(function () { return true; }).catch(function () { return false; });
+        })().then(function (ok) { _receiptSyncPromise = null; return ok; });
+        return _receiptSyncPromise;
+      }
+      /* Account deletion: remove every cloud receipt object first. */
+      function deleteAllReceiptObjects() {
+        return listReceiptObjectIds().then(function (ids) {
+          var chain = Promise.resolve();
+          ids.forEach(function (id) {
+            chain = chain.then(function () { return deleteReceiptCloud(id); });
+          });
+          return chain.then(function () {
+            if (Object.keys(readIdSet(RECEIPT_PENDING_DELETES_KEY)).length) throw new Error('receipts still pending');
+          });
+        });
       }
 
       function newId() {
@@ -2362,16 +2478,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       var lastWriteAt = 0; /* last local write, so the "uploaded ✓" toast only fires for stale queues, not every save */
       function updateSyncBadge() {
         var badge = $('syncBadge');
-        return idbCount('outbox').then(function (n) {
-          pendingOutbox = n;
-          var total = n + pendingReceiptCount();
-          var dead = (typeof readDeadOps === 'function') ? readDeadOps().length : 0;
+        return Promise.all([idbCount('outbox'), pendingReceiptCount()]).then(function (res) {
+          var n = res[0] + res[1];
+          pendingOutbox = res[0];
           if (badge) {
-            badge.style.display = (total > 0 || dead > 0) ? '' : 'none';
-            var msg = '';
-            if (total > 0) msg = '⏳ ' + total + (total === 1 ? ' تغيير لسه ما اترفعش للسحابة' : ' تغييرات لسه ما اترفعتش للسحابة') + ' — لو قفلت التطبيق قبل ما النت يرجع هتضيع، لأن مفيش نسخة على الجهاز';
-            if (dead > 0) msg += (msg ? ' · ' : '⚠️ ') + dead + ' تغييرات اترفضت من السيرفر ولسه ما اتحفظتش في السحابة';
-            badge.textContent = msg;
+            badge.style.display = n > 0 ? '' : 'none';
+            badge.textContent = '⏳ ' + n + (n === 1 ? ' تغيير محفوظ على الجهاز ولسه مرفعش — هيترفع لوحده لما النت يرجع' : ' تغييرات محفوظة على الجهاز ولسه مرفعتش — هتترفع لوحدها لما النت يرجع');
           }
           return n;
         }).catch(function () {
@@ -2509,14 +2621,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }).catch(function () {});
       }
       /* Ops the server rejects for good (HTTP 4xx — e.g. a column the
-         server does not know) can never succeed on retry, so they are
-         parked aside IN RAM instead of blocking every later op
-         forever. Cloud-only: a parked op is NOT saved anywhere, so
-         the badge warns until it is retried successfully.
+         server does not know) can never succeed on retry, so they are parked
+         aside in localStorage instead of blocking every later op forever.
+         The row itself stays in the local store, so the app keeps showing it.
          Auth/token errors (401/403) and rate limits are never parked. */
-      var _deadOps = [];
-      function readDeadOps() { return _deadOps.slice(); }
-      function clearDeadOps() { _deadOps = []; updateSyncBadge(); }
+      var DEAD_KEY = 'note-dead-ops-v1';
+      function readDeadOps() {
+        try { var v = JSON.parse(localStorage.getItem(DEAD_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+      }
       function parkDeadOp(entry, err, customToast) {
         var list = readDeadOps();
         /* Same op parked twice (e.g. a duplicate queued op failing
@@ -2524,9 +2636,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         list = list.filter(function (d) { return !(d.table === entry.table && String(d.id) === String(entry.id)); });
         list.push({ table: entry.table, op: entry.op, id: entry.id, row: entry.row || null, ts: nowISO(), error: (err && (err.message || ('HTTP ' + err.status))) || 'خطأ' });
         if (list.length > 20) list = list.slice(-20);
-        _deadOps = list;
-        updateSyncBadge();
-        toast(customToast || ('تغيير في «' + entry.table + '» ما اترفعش بسبب خطأ من السيرفر — اتركن على جنب وباقي البيانات هتكمل رفع عادي، بس خلي بالك: مش محفوظ على الجهاز'), true);
+        try { localStorage.setItem(DEAD_KEY, JSON.stringify(list)); } catch (e) {}
+        toast(customToast || ('تغيير في «' + entry.table + '» ما اترفعش بسبب خطأ من السيرفر — اتركن على جنب وباقي البيانات هتكمل رفع عادي'), true);
       }
       /* Push outbox ops IN ORDER (seq). A failed op stops the chain so
          later ops keep their order for the next attempt — except ops the
@@ -2587,19 +2698,20 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          5xx) the op stays pending and nothing behind it uploads — but
          the app showed no reason at all. Recording the error here names
          it. Cleared when a sync fully drains. */
-      var _lastSyncError = null; /* RAM only, for the diagnostics card */
       function recordSyncError(err) {
-        _lastSyncError = { ts: nowISO(), status: (err && err.status) || null, message: (err && (err.message || String(err))) || 'خطأ غير معروف' };
+        try {
+          localStorage.setItem('note-sync-last-error-v1', JSON.stringify({ ts: nowISO(), status: (err && err.status) || null, message: (err && (err.message || String(err))) || 'خطأ غير معروف' }));
+        } catch (e) {}
       }
       function syncNow() {
         if (_syncPromise) return _syncPromise;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
-        /* No account, no cloud sync and no data on the device. */
+        /* No account, no cloud sync — local data stays local until login. */
         if (!getSession()) return Promise.resolve(false);
         var hadPending = pendingOutbox;
         _syncPromise = pushOutbox()
-          .then(function () { return flushPendingReceipts(); })
           .then(function () { return pullAll(); })
+          .then(function () { return syncReceipts(); })
           .then(function () { return readLocalIntoState(); })
           .then(function () { return updateSyncBadge(); })
           .then(function (n) {
@@ -2607,7 +2719,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                (e.g. written offline) just drained — but not the routine
                drain right after a fresh save, which already toasts. */
             if (hadPending > 0 && n === 0 && Date.now() - lastWriteAt > 5000) toast('تم رفع كل البيانات ✓');
-            if (n === 0 && pendingReceiptCount() === 0) _lastSyncError = null;
+            if (n === 0) { try { localStorage.removeItem('note-sync-last-error-v1'); } catch (e) {} }
             if (n > 0) syncSoon();
             return true;
           })
@@ -2616,7 +2728,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         return _syncPromise;
       }
 
-      /* ============ Central data access (RAM + cloud outbox; resolves like PostgREST return=representation) ============ */
+      /* ============ Central data access (local-first; resolves like PostgREST return=representation) ============ */
       function dbInsert(table, body) {
         var row = copyRow(body);
         if (!row.id) row.id = newId();
@@ -2691,7 +2803,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           });
       }
 
-      /* ================= Load: from the cloud into RAM ================= */
+      /* ================= Load: local first, sync in background ================= */
       function setConn(mode, text) {
         var pill = $('connPill');
         if (!pill) return;
@@ -2711,55 +2823,21 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         state.customCats.sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ar'); });
         state.debts.sort(function (a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
       }
-      /* Receipt photos live in Supabase Storage: which tx ids have
-         one, from the storage list API (paginated). RAM cache and
-         queued uploads count too, so a just-attached photo shows
-         its clip before the upload lands. */
-      function listReceiptObjectIds() {
-        var uid = currentUserId();
-        if (!uid) return Promise.resolve([]);
-        var ids = [];
-        function page(offset) {
-          return storageFetch('object/list/receipts', {
-            method: 'POST', contentType: 'application/json',
-            body: JSON.stringify({ prefix: uid + '/', limit: 1000, offset: offset, sortBy: { column: 'name', order: 'asc' } })
-          }).then(function (r) { return r.json(); }).then(function (rows) {
-            rows = Array.isArray(rows) ? rows : [];
-            rows.forEach(function (row) {
-              var name = row && row.name ? String(row.name) : '';
-              if (name.slice(-4) === '.jpg') ids.push(name.slice(0, -4));
-            });
-            if (rows.length < 1000) return ids;
-            return page(offset + 1000);
-          });
-        }
-        return page(0);
-      }
+      /* Receipt photos: local IndexedDB copy + cloud Storage copy.
+         Which tx ids have one = local ids union cloud ids (cloud list
+         only when online; offline the local set is authoritative). */
       function loadReceiptIds() {
-        return listReceiptObjectIds().then(function (ids) {
-          var keep = {};
-          ids.forEach(function (id) { keep[String(id)] = true; });
-          Object.keys(receiptCache).forEach(function (id) { keep[id] = true; });
-          Object.keys(pendingReceiptUploads).forEach(function (id) { keep[id] = true; });
-          Object.keys(pendingReceiptDeletes).forEach(function (id) { delete keep[id]; });
-          state.receiptIds = keep;
-        }).catch(function () {
-          /* Offline / list failed: keep what RAM already knows. */
-          Object.keys(receiptCache).forEach(function (id) { state.receiptIds[id] = true; });
-        });
-      }
-      /* Account deletion: remove every receipt object first, so no
-         private image is orphaned in storage after the cascade. */
-      function deleteAllReceiptObjects() {
-        return listReceiptObjectIds().then(function (ids) {
-          var chain = Promise.resolve();
-          ids.forEach(function (id) {
-            chain = chain.then(function () { return deleteReceipt(id); });
-          });
-          return chain.then(function () {
-            if (pendingReceiptCount() > 0) throw new Error('receipts still pending');
-          });
-        });
+        return idbGetAll('receipts').then(function (recs) {
+          var ids = {};
+          (recs || []).forEach(function (r) { ids[String(r.id)] = true; });
+          var del = readIdSet(RECEIPT_PENDING_DELETES_KEY);
+          Object.keys(del).forEach(function (id) { delete ids[id]; });
+          state.receiptIds = ids;
+          if (!getSession() || navigator.onLine === false) return;
+          return listReceiptObjectIds().then(function (cloudIds) {
+            cloudIds.forEach(function (id) { if (!del[String(id)]) state.receiptIds[String(id)] = true; });
+          }).catch(function () {});
+        }).catch(function () { state.receiptIds = {}; });
       }
       function readLocalIntoState() {
         /* When signed in, rows that belong to a DIFFERENT account must
@@ -2796,7 +2874,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         setConn('bad', 'تعذر الاتصال بقاعدة البيانات');
         var box = $('connError');
         box.className = 'conn-error show';
-        $('connErrorMsg').textContent = 'مفيش اتصال بالإنترنت. بياناتك على السيرفر بس ومفيش نسخة على الجهاز، فالتطبيق محتاج نت عشان ينزلها ويشتغل.';
+        $('connErrorMsg').textContent = 'مفيش اتصال بالإنترنت ولسه مفيش بيانات محفوظة على الجهاز. اتصل بالإنترنت مرة واحدة وسجل دخول عشان تنزل بياناتك من السحابة، وبعدها التطبيق هيشتغل أوفلاين وأي إضافة هتترفع لوحدها لما النت يرجع.';
         $('connFix').style.display = 'none';
       }
       function loadAll(skipRec) {
@@ -2810,7 +2888,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           updateSyncBadge();
           return syncNow();
         }).then(function (synced) {
-          return readLocalIntoState().then(function () { return loadReceiptIds(); }).then(function () {
+          return readLocalIntoState().then(function () {
             renderAll();
             updateSyncBadge();
             var dead = readDeadOps();
@@ -2824,7 +2902,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             });
           });
         }).catch(function () {
-          if (!state.loaded) showOfflineFirstRunBox();
+          /* IndexedDB itself failed: without the local store the app cannot run. */
+          if (!state.loaded) {
+            setConn('bad', 'تعذر الاتصال بقاعدة البيانات');
+            var box = $('connError');
+            box.className = 'conn-error show';
+            $('connErrorMsg').textContent = 'تعذر فتح قاعدة البيانات المحلية على جهازك. جرّب تفتح التطبيق من متصفح تاني أو تأكد إن التخزين المحلي مسموح.';
+            $('connFix').style.display = 'none';
+          }
           renderAll();
         });
       }
@@ -3590,7 +3675,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('txDate').value = String(t.trans_date || '').slice(0, 10);
         $('txNote').value = t.note || '';
         clearReceiptInput();
-        idbGet('receipts', t.id).then(function (rec) {
+        getReceipt(t.id).then(function (rec) {
           if (rec && rec.data) { pendingReceipt = rec.data; showReceiptPreview(rec.data); }
         }).catch(function () {});
         $('txFormTitle').textContent = 'تعديل معاملة';
@@ -3740,7 +3825,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             .then(function () { return tgtAll ? dbDelete('targets', tgtAll.id) : null; });
         } else {
           var table = p.kind === 'tx' ? 'transactions' : p.kind === 'budget' ? 'budgets' : p.kind === 'rec' ? 'recurring' : p.kind === 'customCat' ? 'custom_categories' : p.kind === 'debt' ? 'debts' : 'notes';
-          if (p.kind === 'tx') { idbDelete('receipts', p.id).catch(function () {}); delete state.receiptIds[p.id]; }
+          if (p.kind === 'tx') { deleteReceiptEverywhere(p.id); }
           delReq = dbDelete(table, p.id);
           if (p.kind === 'customCat') {
             var cc = state.customCats.filter(function (x) { return String(x.id) === String(p.id); })[0];
@@ -3797,10 +3882,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         dbInsert('transactions', { type: 'expense', amount: amount, category: cat, note: $('dailyNote').value.trim(), trans_date: todayStr() })
           .then(function (res) {
             var savedId = (res && res[0] && res[0].id) || null;
-            /* Attach the receipt photo to this expense in cloud
-               Storage, and queue deferred OCR when attached offline. */
+            /* Attach the receipt photo (saved on device, synced to cloud) to this expense,
+               and queue deferred OCR when it was attached offline. */
             var saveRec = (savedId && pendingDailyReceipt)
-              ? idbPut('receipts', { id: savedId, data: pendingDailyReceipt }).then(function () { state.receiptIds[savedId] = true; pendingDailyReceipt = null; }).catch(function () { pendingDailyReceipt = null; toast('صورة الإيصال لسه ما اترفعتش للسحابة — هتترفع لما النت يرجع، ولو قفلت التطبيق قبلها هتضيع', true); })
+              ? saveReceiptLocal(savedId, pendingDailyReceipt).then(function () { pendingDailyReceipt = null; }).catch(function () { pendingDailyReceipt = null; })
               : Promise.resolve();
             return saveRec.then(function () {
               if (savedId && pendingDailyReceiptOCR) markOcrPending(savedId, dailyCategoryTouched);
@@ -3984,38 +4069,31 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       /* ---------- Backup: export / import ---------- */
       function backupData() {
         return {
-          app: 'NOTE', version: 4, exported_at: new Date().toISOString(),
+          app: 'NOTE', version: 3, exported_at: new Date().toISOString(),
           transactions: state.tx, budgets: state.budgets, notes: state.notes,
           targets: state.targets, recurring: state.recurring,
           custom_categories: state.customCats, debts: state.debts,
-          tombstones: state.tombstones || [],
-          receipts: []
+          tombstones: state.tombstones || []
         };
       }
-      /* Export reads from RAM/cloud only — including receipt photos
-         downloaded from Storage — into a file the user asked for. */
       function exportBackup() {
         var data = backupData();
-        var ids = Object.keys(state.receiptIds || {});
-        var chain = Promise.resolve();
-        ids.forEach(function (id) {
-          chain = chain.then(function () {
-            return downloadReceipt(id).then(function (rec) {
-              if (rec && rec.data) data.receipts.push({ id: rec.id, data: rec.data });
-            }).catch(function () {});
-          });
-        });
-        return chain.then(function () {
+        /* Include receipt images: local copies, downloading any that
+           exist only in cloud storage first (best-effort offline). */
+        return syncReceipts().then(function () {
+          return idbGetAll('receipts').catch(function () { return []; });
+        }).then(function (recs) {
+          data.receipts = recs || [];
           var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-          var a = document.createElement('a');
-          var d = new Date();
-          a.href = URL.createObjectURL(blob);
-          a.download = 'note-backup-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
-          document.body.appendChild(a);
-          a.click();
-          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-          toast('اتصدّرت النسخة الاحتياطية' + (data.receipts.length ? ' ومعاها ' + data.receipts.length + ' صورة إيصال من السحابة' : ''));
-        });
+        var a = document.createElement('a');
+        var d = new Date();
+        a.href = URL.createObjectURL(blob);
+        a.download = 'note-backup-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+        toast('اتصدّرت النسخة الاحتياطية');
+        }).catch(function () { toast('تعذر تصدير النسخة الاحتياطية', true); });
       }
       /* Import validation: a row with a bad date is REJECTED (never
          upserted), so one corrupt row can no longer break every render
@@ -4064,12 +4142,6 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             });
           });
         });
-        (Array.isArray(data.receipts) ? data.receipts : []).forEach(function (r) {
-          if (!r || r.id == null || !r.data) return;
-          chain = chain.then(function () {
-            return uploadReceipt(r.id, r.data).then(function () { counts.receipts = (counts.receipts || 0) + 1; }).catch(function () {});
-          });
-        });
         return chain.then(function () {
           var parts = [];
           if (counts.transactions) parts.push(counts.transactions + ' معاملة');
@@ -4080,11 +4152,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           if (counts.custom_categories) parts.push(counts.custom_categories + ' تصنيف مخصص');
           if (counts.debts) parts.push(counts.debts + ' دين');
           if (counts.tombstones) parts.push(counts.tombstones + ' سجل حذف');
-          if (counts.receipts) parts.push(counts.receipts + ' صورة إيصال اترفعت للسحابة');
+          var recs = Array.isArray(data.receipts) ? data.receipts : [];
+          var recChain = Promise.resolve();
+          recs.forEach(function (r) {
+            if (r && r.id && r.data) recChain = recChain.then(function () { return saveReceiptLocal(r.id, r.data).catch(function () {}); });
+          });
+          return recChain.then(function () {
           toast(parts.length ? 'تم الاستيراد: ' + parts.join('، ') : 'مفيش بيانات جديدة في الملف');
           if (rejected) toast('اترفض ' + rejected + ' صف بسبب تواريخ بايظة', true);
           if (failed.length) toast('متقدرش تستورد: ' + failed.join('، ') + ' — شغّل ملف SQL الأول', true);
           return loadAll().then(function () { return counts; });
+          });
         });
       }
       function importBackup(file) {
@@ -4097,14 +4175,27 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         reader.readAsText(file);
       }
 
-      /* ---------- Backup card ----------
-         No safety copy is kept on the device anymore: the cloud is
-         the backup. The old wipe-backup card stays hidden; its
-         buttons explain that instead of restoring anything. */
+      /* ---------- Wipe safety backup: restore / discard ----------
+         The card in the backup view appears only when a wipe backup
+         exists. Restore imports it through the same validated path as
+         a file import (bad dates rejected), puts the saved receipt
+         photos back, then DELETES the backup — a safety copy is
+         single-use, so it can never linger for the next user of the
+         device. The old outbox ops inside the dump are NOT re-queued:
+         the restored table rows are re-synced by the import itself,
+         and a stale delete op must not delete what was just restored. */
       function refreshWipeBackupUI() {
         var card = $('wipeBackupCard');
-        if (card) card.style.display = 'none';
+        if (!card) return;
         renderSyncDiag();
+        readWipeBackup().then(function (rec) {
+          if (!rec || !rec.data) { card.style.display = 'none'; return; }
+          var n = 0;
+          TABLES.forEach(function (t) { n += (rec.data[t] && rec.data[t].length) ? rec.data[t].length : 0; });
+          var skipped = (rec.skippedReceipts && rec.skippedReceipts.length) ? (' — ' + rec.skippedReceipts.length + ' صورة إيصال متخزنتش عشان حجمها كبير') : '';
+          $('wipeBackupInfo').textContent = 'اتحفظت ' + (fmtDateTime(rec.ts) || '') + ' وفيها ' + n + ' صف من بياناتك' + skipped + '. استرجعها لو المسح كان غلط، أو احذفها نهائيًا.';
+          card.style.display = '';
+        }).catch(function () { card.style.display = 'none'; });
       }
       /* Sync diagnostics (read-only): show the parked dead-letter ops and
          the pending outbox queue in the Backup view, so a stuck sync can
@@ -4118,7 +4209,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var body = $('syncDiagBody');
         if (!body) return Promise.resolve();
         var dead = readDeadOps();
-        var lastErr = _lastSyncError;
+        var lastErr = null;
+        try { lastErr = JSON.parse(localStorage.getItem('note-sync-last-error-v1') || 'null'); } catch (e) { lastErr = null; }
         return idbGetAll('outbox').catch(function () { return []; }).then(function (ops) {
           ops = (ops || []).slice().sort(function (a, b) { return (a.seq || 0) - (b.seq || 0); });
           var h = '<p class="sub">مستنية الرفع: ' + ops.length + ' — متعلقة: ' + dead.length + '</p>';
@@ -4162,17 +4254,52 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           });
         });
         return chain.then(function () {
-          clearDeadOps();
+          try { localStorage.removeItem(DEAD_KEY); } catch (e) {}
           toast('رجعت ' + dead.length + ' تغييرات لقايمة الرفع — هتترفع دلوقتي');
           renderSyncDiag();
           syncSoon();
         });
       }
       function restoreWipeBackup() {
-        toast('مفيش نسخة محفوظة على الجهاز — بياناتك على السحابة وبتنزل أول ما تسجل دخول.');
+        busy($('wipeRestoreBtn'), true);
+        readWipeBackup().then(function (rec) {
+          if (!rec || !rec.data) { toast('مفيش نسخة أمان محفوظة'); return null; }
+          return importBackupData(rec.data).then(function () {
+            var recs = rec.data.receipts || [];
+            var chain = Promise.resolve();
+            recs.forEach(function (r) {
+              chain = chain.then(function () { return idbPut('receipts', r).catch(function () {}); });
+            });
+            return chain;
+          }).then(function () {
+            return deleteWipeBackup();
+          }).then(function () {
+            toast('تمت استعادة نسخة الأمان واتحذفت من الجهاز');
+            refreshWipeBackupUI();
+            return loadAll();
+          });
+        }).catch(function (err) {
+          toast('الاستعادة فشلت: ' + (err && err.message ? err.message : 'خطأ'), true);
+        }).then(function () { busy($('wipeRestoreBtn'), false); });
       }
       function discardWipeBackup() {
-        toast('مفيش نسخة على الجهاز أصلًا — كل حاجة على السحابة.');
+        /* Two-step confirm: first tap arms the button, second tap
+           (within 3 seconds) really deletes the safety copy. */
+        var btn = $('wipeDiscardBtn');
+        if (!btn || btn.getAttribute('data-armed') !== '1') {
+          if (btn) {
+            btn.setAttribute('data-armed', '1');
+            btn.textContent = 'متأكد؟ دوس تاني للحذف';
+            setTimeout(function () {
+              if (btn) { btn.removeAttribute('data-armed'); btn.textContent = 'حذف النسخة نهائيًا'; }
+            }, 3000);
+          }
+          return;
+        }
+        deleteWipeBackup().then(function () {
+          toast('اتحذفت نسخة الأمان نهائيًا');
+          refreshWipeBackupUI();
+        });
       }
 
       /* ================= Calculator ================= */
@@ -4474,7 +4601,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
       }
 
-      /* ================= Receipt photos (Supabase Storage) ================= */
+      /* ================= Receipt photos (device-local only, never synced) ================= */
       var pendingReceipt = null; /* data URL selected in the form, not saved yet */
       var pendingReceiptRemoved = false;
       function showReceiptPreview(dataUrl) {
@@ -4521,17 +4648,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         if (pendingReceiptRemoved) {
           pendingReceiptRemoved = false;
           pendingReceipt = null;
-          delete state.receiptIds[txId];
-          return idbDelete('receipts', txId).catch(function () {});
+          return deleteReceiptEverywhere(txId);
         }
         if (!pendingReceipt) return Promise.resolve();
         var data = pendingReceipt;
         pendingReceipt = null;
-        return idbPut('receipts', { id: txId, data: data }).then(function () {
-          state.receiptIds[txId] = true;
-        }).catch(function () {
-          toast('صورة الإيصال لسه ما اترفعتش للسحابة — هتترفع لما النت يرجع، ولو قفلت التطبيق قبلها هتضيع', true);
-        });
+        return saveReceiptLocal(txId, data).catch(function () {});
       }
       /* ---------- Receipt OCR: read the total + items + category off the photo ----------
          Needs the OCR library from the internet. When the photo is attached
@@ -5050,15 +5172,18 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
       }
       /* ---------- Deferred OCR: receipts attached while offline ----------
-         Pending ids live in RAM only (cloud-only: closing the app
-         drops the queue, the photo itself is safe in Storage). Runs
-         on reconnect and at app start when online. Fills the note
-         when empty and sets the category only when the user did not
-         pick one by hand; never overwrites an amount the user typed.
-         Retries once, then drops. */
-      var _ocrPending = [];
-      function getOcrPending() { return _ocrPending.slice(); }
-      function setOcrPending(list) { _ocrPending = Array.isArray(list) ? list.slice() : []; }
+         Their transaction ids live in localStorage (device-local, no schema
+         change); the photos live in the IndexedDB receipts store. Runs on
+         reconnect and at app start when online. Fills the note when empty
+         and sets the category only when the user did not pick one by hand;
+         never overwrites an amount the user typed. Retries once, then drops. */
+      var OCR_PENDING_KEY = 'note-ocr-pending-v1';
+      function getOcrPending() {
+        try { var v = JSON.parse(localStorage.getItem(OCR_PENDING_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+      }
+      function setOcrPending(list) {
+        try { localStorage.setItem(OCR_PENDING_KEY, JSON.stringify(list || [])); } catch (e) {}
+      }
       function markOcrPending(txId, catTouched) {
         if (!txId) return;
         var list = getOcrPending();
@@ -5203,18 +5328,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         });
       }
       function openReceiptViewer(txId) {
-        idbGet('receipts', txId).then(function (rec) {
-          if (!rec || !rec.data) { toast('الصورة مش موجودة في السحابة', true); return; }
+        getReceipt(txId).then(function (rec) {
+          if (!rec || !rec.data) { toast('الصورة مش موجودة — ممكن تكون لسه بتتزامن من السحابة', true); return; }
           $('imgViewerImg').src = rec.data;
           $('imgViewer').style.display = '';
-        }).catch(function () { toast('تعذر تنزيل الصورة من السحابة — تأكد من النت', true); });
+        }).catch(function () { toast('تعذر فتح الصورة', true); });
       }
 
       /* ================= App lock (PIN + fingerprint, device-local only) =================
          The lock is a DEVICE SCREEN LOCK, not encryption: the PIN or the
-         fingerprint only gates opening the app. Data lives on the
-         server only; the PIN hash / biometric credential id are the
-         device-local exceptions, alongside the saved session. Fingerprint
+         fingerprint only gates opening the app — the data stored on the
+         device (IndexedDB, localStorage) is NOT encrypted. Fingerprint
          uses the phone's own system dialog (WebAuthn platform
          authenticator); the app never sees the fingerprint itself, only
          a yes/no from the system. A future step could use WebAuthn PRF
@@ -5892,16 +6016,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
       $('authPass').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); submitAuth(); } });
       $('authEmail').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('authPass').focus(); } });
       window.addEventListener('online', function () { syncNow(); processPendingOCR(); });
-      /* Cloud-only safety: unsynced RAM changes die with the page. */
-      window.addEventListener('beforeunload', function (ev) {
-        if (pendingOutbox > 0 || pendingReceiptCount() > 0 || readDeadOps().length > 0) {
-          ev.preventDefault();
-          ev.returnValue = 'في تغييرات لسه ما اترفعتش للسحابة وهتضيع لو قفلت التطبيق دلوقتي.';
-          return ev.returnValue;
-        }
-      });
       /* Retry pending outbox ops every 30s, but only while there is something to push. */
-      setInterval(function () { if (pendingOutbox > 0 || pendingReceiptCount() > 0) syncNow(); }, 30000);
+      setInterval(function () { if (pendingOutbox > 0) syncNow(); }, 30000);
       $('txSearch').addEventListener('input', debounce(renderTxList, 200));
       $('txTypeFilter').addEventListener('change', renderTxList);
       $('txCatFilter').addEventListener('change', renderTxList);
@@ -6047,17 +6163,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          otherwise the app boots straight into the normal flow. */
       bootLock().then(function (locked) { if (!locked) bootAfterUnlock(); });
     })();
-    /* Cloud-only: no service worker, no cache on the device.
-       Unregister any previous SW and clear its caches. */
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(function (regs) {
-        regs.forEach(function (reg) { reg.unregister().catch(function () {}); });
-      }).catch(function () {});
-    }
-    if (typeof caches !== 'undefined' && caches.keys) {
-      caches.keys().then(function (keys) {
-        keys.forEach(function (k) { caches.delete(k).catch(function () {}); });
-      }).catch(function () {});
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      });
     }
     </script>
   </body>
