@@ -562,6 +562,11 @@
       .auth-links { margin-top: 1rem; font-size: .9rem; display: flex; flex-direction: column; gap: .5rem; align-items: center; }
       .auth-links button { background: none; border: 0; color: #e5c558; cursor: pointer; font: inherit; padding: 0; text-align: center; }
       .auth-err { margin-top: .8rem; color: #ff8a80; font-size: .9rem; min-height: 1.2em; text-align: center; }
+      .new-month-banner { border-color: #c9a227; }
+      .daily-budget-info { margin-top: .8rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2, rgba(255,255,255,.03)); font-size: .95rem; line-height: 1.7; }
+      .daily-budget-info.over { border-color: var(--red); color: var(--red); font-weight: 700; }
+      .daily-month-summary { margin-top: .8rem; font-size: .92rem; line-height: 1.9; color: var(--muted); }
+      .daily-month-summary b { color: var(--ink); }
       .auth-banner { background: #1a2b21; color: #f4efdd; border: 1px solid #33503c; border-radius: 12px; padding: .7rem 1rem; margin: .8rem 0; display: flex; gap: .8rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
       .img-viewer {
         position: fixed; inset: 0; z-index: 90; background: rgba(5, 15, 14, .92);
@@ -646,6 +651,13 @@
           <button class="btn on-navy" id="accountBtn" type="button">تسجيل دخول</button>
         </div>
       </header>
+      <div id="newMonthBanner" class="auth-banner new-month-banner" style="display:none" role="status">
+        <span id="newMonthText"></span>
+        <span style="display:flex;gap:.5rem;flex-wrap:wrap">
+          <button class="btn primary" type="button" id="newMonthSetBtn">اكتب ميزانية الشهر ده</button>
+          <button class="btn" type="button" id="newMonthCopyBtn" style="display:none">انسخ ميزانية الشهر اللي فات</button>
+        </span>
+      </div>
 
       <!-- Side drawer: reminders, recurring, debts, backup, monthly budgets -->
       <div class="drawer-backdrop" id="drawerBackdrop" style="display:none"></div>
@@ -849,7 +861,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           </div>
           <div class="card">
             <h2>ميزانيات <span id="budgetListMonth"></span></h2>
-            <p class="sub">الميزانية بتتكرر كل شهر أوتوماتيك — غيّر الشهر من فوق وهتلاقي نفس الميزانية، والمصروف والمتبقي بيتغيروا على طول مع كل معاملة. حدد هدف لكل تصنيف من الصف بتاعه — حد صرف أو هدف توفير (هدف التوفير بيتخصم من المتبقي أوتوماتيك)</p>
+            <p class="sub">كل شهر له ميزانيته لوحده ومش بتتكرر أوتوماتيك — أول ما يبدأ شهر جديد اكتب ميزانيته، والمصروف والمتبقي بيتغيروا على طول مع كل معاملة. تقدر تنسخ ميزانية الشهر اللي فات أو ترحّل المتبقي بزر تحت لو عايز. حدد هدف لكل تصنيف من الصف بتاعه — حد صرف أو هدف توفير (هدف التوفير بيتخصم من المتبقي أوتوماتيك)</p>
             <div class="form-actions" style="margin:0 0 .6rem">
               <button class="btn" type="button" id="rolloverBtn">رحّل المتبقي من الشهر اللي فات</button>
             </div>
@@ -1149,6 +1161,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           <div class="card">
             <h2>الصرف اليومي</h2>
             <p class="sub">سجّل اللي صرفته النهاردة — <span id="dailyDateLabel"></span> — وهيتخصم أوتوماتيك من ميزانية التصنيف لشهر <span id="dailyMonthLabel"></span></p>
+            <div id="dailyNoBudget" class="empty" style="display:none">
+              <p style="margin:0 0 .7rem">لسه مفيش ميزانية لشهر <span id="dailyNoBudgetMonth"></span> — اكتب ميزانية الشهر الأول عشان الصرف اليومي يتخصم منها</p>
+              <button class="btn primary" type="button" id="dailySetBudgetBtn">اكتب ميزانية الشهر ده</button>
+              <button class="btn" type="button" id="dailyCopyBudgetBtn" style="display:none">انسخ ميزانية الشهر اللي فات</button>
+            </div>
             <form id="dailyForm">
               <div class="form-grid">
                 <div class="field">
@@ -1173,10 +1190,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                   </div>
                 </div>
               </div>
+              <div id="dailyBudgetInfo" class="daily-budget-info" style="display:none"></div>
               <div class="form-actions">
                 <button class="btn primary" type="submit">سجّل المصروف</button>
               </div>
             </form>
+            <div id="dailyMonthSummary" class="daily-month-summary"></div>
             <div id="dailyList" style="margin-top:.6rem"></div>
           </div>
         </div>
@@ -1941,7 +1960,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         linkTxId: null,
         recType: 'expense',
         editRecId: null,
-        tablesMissing: {}
+        tablesMissing: {},
+        syncedOnce: false
       };
       var nf = new Intl.NumberFormat('ar-EG-u-nu-latn');
       function $(id) { return document.getElementById(id); }
@@ -2055,22 +2075,57 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         }
         return null;
       }
-      /* Effective budget for a category in a month: the month's own row,
-         or — when the month has none — the most recent earlier month's
-         budget, carried over automatically. So the budget exists for ANY
-         month without re-entering it. Editing a carried-over budget
-         creates a real row for the current month. */
+      /* Budgets are per-month ONLY (BARO's model): a month's budget is
+         exactly the rows written for that month — nothing carries over
+         automatically. When a new calendar month starts with no rows,
+         the app asks for that month's budget (renderNewMonthPrompt);
+         copying last month or rolling over the remainder are explicit
+         button actions, never silent. */
       function effectiveBudget(cat, ym) {
         var b = budgetFor(cat, ym);
-        if (b) return { row: b, inherited: false, fromMonth: ym };
-        var best = null;
-        state.budgets.forEach(function (x) {
-          if (x.category !== cat) return;
-          var m = budgetMonth(x);
-          if (m < ym && (!best || m > budgetMonth(best))) best = x;
-        });
-        return best ? { row: best, inherited: true, fromMonth: budgetMonth(best) } : null;
+        return b ? { row: b, inherited: false, fromMonth: ym } : null;
       }
+      /* The device calendar month — daily spending and the new-month
+         prompt always follow the phone's date, whatever month the
+         picker is showing. */
+      function currentMonthStr() { return todayStr().slice(0, 7); }
+      function budgetsForMonth(ym) {
+        return state.budgets.filter(function (b) { return budgetMonth(b) === ym; });
+      }
+      function needsNewMonthBudget() {
+        return !!(state.loaded && state.syncedOnce && budgetsForMonth(currentMonthStr()).length === 0);
+      }
+      /* Remaining for one category in one month:
+         budget - spent - savings-target reservation. */
+      function budgetRemaining(cat, ym) {
+        var eff = effectiveBudget(cat, ym);
+        if (!eff) return null;
+        var budget = num(eff.row.amount);
+        var spent = spentByCat(ym)[cat] || 0;
+        var reserved = (typeof saveReservedFor === 'function') ? saveReservedFor(cat) : 0;
+        return { budget: budget, spent: spent, reserved: reserved, remaining: budget - spent - reserved };
+      }
+      /* Categories that have a budget THIS calendar month, with their
+         remaining — the only categories daily spending may pick. */
+      function dailyBudgetCats() {
+        var ym = currentMonthStr();
+        var spent = spentByCat(ym);
+        var seen = {}, out = [];
+        budgetsForMonth(ym).forEach(function (b) {
+          if (seen[b.category]) return;
+          seen[b.category] = true;
+          var reserved = (typeof saveReservedFor === 'function') ? saveReservedFor(b.category) : 0;
+          out.push({ name: b.category, budget: num(b.amount), spent: spent[b.category] || 0,
+            reserved: reserved, remaining: num(b.amount) - (spent[b.category] || 0) - reserved });
+        });
+        var order = expenseCats().map(function (c) { return c.name; });
+        out.sort(function (a, b) {
+          var ia = order.indexOf(a.name), ib = order.indexOf(b.name);
+          return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+        });
+        return out;
+      }
+      var lastDeviceMonth = currentMonthStr();
       var toastTimer = null;
       function toast(msg, isErr) {
         var el = $('toast');
@@ -2888,6 +2943,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           updateSyncBadge();
           return syncNow();
         }).then(function (synced) {
+          state.syncedOnce = true;
           return readLocalIntoState().then(function () {
             renderAll();
             updateSyncBadge();
@@ -2940,6 +2996,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
 
       /* ================= Rendering ================= */
       function renderAll() {
+        renderNewMonthPrompt();
         $('rtaMonth').textContent = monthLabel(state.month);
         $('budgetListMonth').textContent = monthLabel(state.month);
         $('budgetMonthLabel').value = monthLabel(state.month);
@@ -3323,11 +3380,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var barCls = spent > assigned && assigned >= 0 && spent > 0 ? 'over' : '';
         var acts = '';
         if (withActions) {
-          /* Edit acts on a real row of THIS month only. A
-             carried-over budget shows "تخصيص" — saving it creates a
-             real row for the current month instead of editing the
-             old month's row. There is no per-month delete: the only
-             delete is the final one under the row. */
+          /* Budgets are per-month: the row shown is this month's own
+             row, and editing edits exactly that row. */
           var real = !!(eff && !eff.inherited);
           acts = '<span class="row-actions">' +
             '<button type="button" class="icon-btn" data-bedit="' + esc(cat.name) + '">' + (real ? 'تعديل' : 'تخصيص') + '</button>' +
@@ -3376,10 +3430,9 @@ grant select, insert, update, delete on public.notes to anon;</pre>
 
       function renderBudgets() {
         $('targetMissing').style.display = state.tablesMissing.targets ? '' : 'none';
-        /* Only categories that actually have a budget (this month's own
-           row or a carried-over one) get a row. Deleting a budget
-           finally removes its row from this list completely; adding it
-           again happens through the "تخصيص ميزانية" form above. */
+        /* Only categories with a budget row for THIS month get a row —
+           budgets never carry over from earlier months. Adding one
+           happens through the "تخصيص ميزانية" form above. */
         var shown = expenseCats().filter(function (c) { return !!effectiveBudget(c.name, state.month); });
         $('budgetList').innerHTML = shown.length
           ? shown.map(function (c) { return budgetRowHTML(c, true); }).join('')
@@ -3461,11 +3514,116 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         bindTxActions($('txList'));
       }
 
-      /* ---------- Daily spending: quick "what did I spend today" ---------- */
+      /* ---------- New-month budget prompt ----------
+         When the device calendar month has no budget rows at all, ask
+         for that month's budget. Unmissable banner on every view, but
+         never blocking; disappears by itself once a row exists. */
+      function renderNewMonthPrompt() {
+        var banner = $('newMonthBanner');
+        if (!banner) return;
+        if (!needsNewMonthBudget()) { banner.style.display = 'none'; return; }
+        var ym = currentMonthStr();
+        $('newMonthText').textContent = 'شهر جديد: ' + monthLabel(ym) + ' — اكتب ميزانية الشهر ده';
+        $('newMonthCopyBtn').style.display = budgetsForMonth(shiftMonth(ym, -1)).length ? '' : 'none';
+        banner.style.display = '';
+      }
+      function goSetNewMonthBudget() {
+        goToBudgetMonth(currentMonthStr());
+        setTimeout(function () { var el = $('budgetAmount'); if (el) el.focus(); }, 80);
+      }
+      /* Explicit one-tap copy: last month's category amounts become
+         this month's rows, editable afterwards in the budget form. */
+      function copyLastMonthBudget() {
+        var ym = currentMonthStr();
+        var prev = shiftMonth(ym, -1);
+        var rows = budgetsForMonth(prev);
+        if (!rows.length) { toast('مفيش ميزانية في ' + monthLabel(prev) + ' تتنسخ', true); return; }
+        var seen = {}, jobs = [];
+        rows.forEach(function (b) {
+          if (seen[b.category] || budgetFor(b.category, ym)) return;
+          seen[b.category] = true;
+          jobs.push(dbInsert('budgets', { category: b.category, amount: num(b.amount), month: ym + '-01', updated_at: new Date().toISOString() }));
+        });
+        if (!jobs.length) { toast('ميزانية ' + monthLabel(ym) + ' موجودة أصلًا'); return; }
+        busy($('newMonthCopyBtn'), true);
+        Promise.all(jobs).then(function () {
+          toast('اتنسخت ميزانية ' + monthLabel(prev) + ' لشهر ' + monthLabel(ym) + ' — عدّل أي تصنيف من فورم الميزانية');
+          state.month = ym;
+          syncMonthPicker();
+          return loadAll();
+        }).catch(function (err) { toast('النسخ فشل: ' + err.message, true); })
+          .then(function () { busy($('newMonthCopyBtn'), false); });
+      }
+      /* Month rollover while the app is open: follow the device date.
+         If the picker was sitting on the old current month, move it to
+         the new month; a deliberately browsed historical month stays. */
+      function checkMonthRollover() {
+        var ym = currentMonthStr();
+        if (ym === lastDeviceMonth) return;
+        if (state.month === lastDeviceMonth) { state.month = ym; syncMonthPicker(); }
+        lastDeviceMonth = ym;
+        if (state.loaded) renderAll();
+      }
+
+      /* ---------- Daily spending: matched to this month's budget ---------- */
+      function fillDailyCategorySelect() {
+        var sel = $('dailyCategory');
+        if (!sel) return;
+        var cur = sel.value;
+        var cats = dailyBudgetCats();
+        sel.innerHTML = cats.length
+          ? cats.map(function (c) {
+              return '<option value="' + esc(c.name) + '">' + esc(c.name) + ' — متبقي ' + esc(money(c.remaining)) + '</option>';
+            }).join('')
+          : '<option value="">مفيش ميزانية للشهر ده</option>';
+        if (cur && cats.some(function (c) { return c.name === cur; })) sel.value = cur;
+      }
+      function updateDailyBudgetInfo() {
+        var box = $('dailyBudgetInfo');
+        if (!box) return;
+        var cat = $('dailyCategory').value;
+        var info = cat ? budgetRemaining(cat, currentMonthStr()) : null;
+        if (!info) { box.style.display = 'none'; box.className = 'daily-budget-info'; return; }
+        var amount = num($('dailyAmount').value);
+        var after = info.remaining - amount;
+        var txt = 'ميزانية «' + cat + '» لشهر ' + monthLabel(currentMonthStr()) + ': ' + money(info.budget) +
+          ' — صرفت ' + money(info.spent) +
+          (info.reserved > 0 ? ' — محجوز لهدف التوفير ' + money(info.reserved) : '') +
+          ' — متبقي ' + money(info.remaining);
+        if (amount > 0) {
+          txt += after >= 0
+            ? ' — بعد المصروف ده هيتبقى ' + money(after)
+            : ' — ⚠️ المصروف ده هيعدي الميزانية بـ ' + money(-after);
+        }
+        box.textContent = txt;
+        box.className = 'daily-budget-info' + (amount > 0 && after < 0 ? ' over' : '');
+        box.style.display = '';
+      }
       function renderDaily() {
         var today = todayStr();
+        var ym = today.slice(0, 7);
         $('dailyDateLabel').textContent = fmtDate(today);
-        $('dailyMonthLabel').textContent = monthLabel(today.slice(0, 7));
+        $('dailyMonthLabel').textContent = monthLabel(ym);
+        var cats = dailyBudgetCats();
+        var hasBudget = cats.length > 0;
+        $('dailyForm').style.display = hasBudget ? '' : 'none';
+        $('dailyNoBudget').style.display = hasBudget ? 'none' : '';
+        if (!hasBudget) {
+          $('dailyNoBudgetMonth').textContent = monthLabel(ym);
+          $('dailyCopyBudgetBtn').style.display = budgetsForMonth(shiftMonth(ym, -1)).length ? '' : 'none';
+        }
+        fillDailyCategorySelect();
+        updateDailyBudgetInfo();
+        var totB = cats.reduce(function (s, c) { return s + c.budget; }, 0);
+        var totS = cats.reduce(function (s, c) { return s + c.spent; }, 0);
+        var totR = cats.reduce(function (s, c) { return s + c.remaining; }, 0);
+        $('dailyMonthSummary').innerHTML = hasBudget
+          ? 'ميزانية شهر ' + esc(monthLabel(ym)) + ' كلها: <b>' + esc(money(totB)) + '</b> — صرفت <b>' + esc(money(totS)) +
+            '</b> — متبقي <b style="color:' + (totR < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(totR)) + '</b><br>' +
+            cats.map(function (c) {
+              return esc(c.name) + ': متبقي <b style="color:' + (c.remaining < 0 ? 'var(--red)' : 'var(--green)') + '">' + esc(money(c.remaining)) + '</b> من ' + esc(money(c.budget));
+            }).join(' • ')
+          : '';
         var list = state.tx.filter(function (t) { return t.type === 'expense' && String(t.trans_date || '').slice(0, 10) === today; })
           .slice().sort(function (a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
         var total = list.reduce(function (s, t) { return s + num(t.amount); }, 0);
@@ -3878,6 +4036,12 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var amount = num($('dailyAmount').value);
         if (!(amount > 0)) { toast('اكتب مبلغ صحيح أكبر من صفر', true); return; }
         var cat = $('dailyCategory').value;
+        var info = cat ? budgetRemaining(cat, currentMonthStr()) : null;
+        if (!info) {
+          toast('اكتب ميزانية شهر ' + monthLabel(currentMonthStr()) + ' الأول — الصرف اليومي لازم يكون من تصنيفات ميزانية الشهر ده', true);
+          renderNewMonthPrompt();
+          return;
+        }
         busy($('dailyForm').querySelector('[type="submit"]'), true);
         dbInsert('transactions', { type: 'expense', amount: amount, category: cat, note: $('dailyNote').value.trim(), trans_date: todayStr() })
           .then(function (res) {
@@ -3889,7 +4053,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               : Promise.resolve();
             return saveRec.then(function () {
               if (savedId && pendingDailyReceiptOCR) markOcrPending(savedId, dailyCategoryTouched);
-              toast('اتسجلت ' + money(amount) + ' على «' + cat + '» واتخصمت من ميزانية الشهر ده');
+              var remAfter = info.remaining - amount;
+              toast(remAfter >= 0
+                ? 'اتسجلت ' + money(amount) + ' على «' + cat + '» — متبقي من ميزانيتها ' + money(remAfter)
+                : 'اتسجلت ' + money(amount) + ' على «' + cat + '» — عديت ميزانيتها بـ ' + money(-remAfter));
               $('dailyAmount').value = '';
               $('dailyNote').value = '';
               dailyCategoryTouched = false;
@@ -4033,8 +4200,8 @@ grant select, insert, update, delete on public.notes to anon;</pre>
          month is a no-op ("تم ترحيل الشهر ده قبل كده"). A manual
          amount edit afterwards does NOT clear the marker — dbUpdate
          merges, so the marker stays until the row is deleted or the
-         month changes. The previous month uses effectiveBudget, so a
-         budget that was itself inherited still rolls over. */
+         month changes. Only the previous month's own budget rows roll
+         over, and only when the user taps the button. */
       function rollover() {
         var prev = shiftMonth(state.month, -1);
         var spentPrev = spentByCat(prev);
@@ -4398,7 +4565,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         fillSelect($('budgetCategory'), expenseCats(), true);
         fillSelect($('txCategory'), state.txType === 'expense' ? expenseCats() : INCOME_CATS, true);
         fillSelect($('recCategory'), state.recType === 'expense' ? expenseCats() : INCOME_CATS, true);
-        fillSelect($('dailyCategory'), expenseCats(), true);
+        fillDailyCategorySelect();
       }
       function renderCustomCats() {
         var sw = $('customCatColors');
@@ -5312,7 +5479,10 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               if (cat && sel && Array.prototype.some.call(sel.options, function (o) { return o.value === cat; })) {
                 sel.value = cat;
                 catMsg = ' — التصنيف: ' + cat;
+              } else if (cat) {
+                catMsg = ' — تصنيف الإيصال «' + cat + '» ملوش ميزانية الشهر ده، اختار تصنيف من ميزانية الشهر';
               }
+              updateDailyBudgetInfo();
             }
             ocrStatus('اتقرأ الإيصال: المبلغ ' + money(parsed.total) + (nt ? ' — ' + nt : '') + catMsg + ' (راجعهم قبل الحفظ)', true, 'dailyReceiptOcr');
           } else {
@@ -6090,7 +6260,15 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         clearReceiptInput();
         pendingReceiptRemoved = true;
       });
-      $('dailyCategory').addEventListener('change', function () { dailyCategoryTouched = true; });
+      $('dailyCategory').addEventListener('change', function () { dailyCategoryTouched = true; updateDailyBudgetInfo(); });
+      $('dailyAmount').addEventListener('input', updateDailyBudgetInfo);
+      $('newMonthSetBtn').addEventListener('click', goSetNewMonthBudget);
+      $('newMonthCopyBtn').addEventListener('click', copyLastMonthBudget);
+      $('dailySetBudgetBtn').addEventListener('click', goSetNewMonthBudget);
+      $('dailyCopyBudgetBtn').addEventListener('click', copyLastMonthBudget);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) checkMonthRollover(); });
+      window.addEventListener('focus', checkMonthRollover);
+      setInterval(checkMonthRollover, 60000);
       $('dailyReceipt').addEventListener('change', function () {
         var f = this.files && this.files[0];
         if (!f) return;
