@@ -511,6 +511,28 @@
       .debt-total .v { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
       .debt-settled { margin-top: .8rem; }
       .debt-settled summary { cursor: pointer; font-weight: 700; color: var(--muted); min-height: 2.75rem; display: flex; align-items: center; }
+      /* Debts two-table mode (>4 open entries): compact RTL tables that
+         scroll sideways inside their wrapper instead of overflowing. */
+      .debt-table-block { margin-top: 1rem; }
+      .debt-table-head { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-bottom: .4rem; }
+      .debt-table-head h3 { margin: 0; font-size: 1.05rem; }
+      .debt-table-head .dt-total { color: var(--muted); font-size: .88rem; font-weight: 600; }
+      .debt-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 10px; }
+      .debt-table { width: 100%; min-width: 34rem; border-collapse: collapse; font-size: .92rem; }
+      .debt-table th, .debt-table td { padding: .5rem .55rem; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
+      .debt-table thead th { background: var(--surface-2); color: var(--muted); font-size: .82rem; white-space: nowrap; }
+      .debt-table tbody tr:last-child td { border-bottom: 0; }
+      .debt-table .dt-num { width: 2.2rem; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+      .debt-table .dt-amount { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .debt-table .dt-date { white-space: nowrap; color: var(--muted); font-size: .86rem; }
+      .debt-table .dt-sub { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; margin-top: .15rem; }
+      .debt-table .dt-overdue { color: var(--red); font-weight: 700; }
+      .debt-table tr.dt-settled td { opacity: .55; }
+      .debt-table tr.dt-settled .dt-amount { text-decoration: line-through; }
+      .debt-table .dt-actions { white-space: nowrap; }
+      .debt-table .dt-actions .btn, .debt-table .dt-actions .icon-btn { min-height: 2.75rem; }
+      .debt-table .dt-done { color: var(--green); font-weight: 700; white-space: nowrap; }
+      .debt-table .dt-empty { text-align: center; color: var(--muted); padding: .9rem .5rem; }
       .receipt-row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
       .receipt-row img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
       .receipt-row input[type="file"] { flex: 1; min-width: 200px; }
@@ -1037,7 +1059,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         <div class="stack">
           <div class="card" id="debtCard">
             <h2>ديون وسلف</h2>
-            <p class="sub">فلوس ليك أو عليك عند حد — تتبع بس، مش بتأثر على الرصيد</p>
+            <p class="sub">فلوس ليك أو عليك عند حد — تتبع بس، مش بتأثر على الرصيد. لو السلف والديون المفتوحة زادت عن 4 أشخاص هتتحول أوتوماتيك لجدولين: جدول السلف وجدول الدين</p>
             <div class="debt-totals">
               <div class="debt-total"><span class="k">ليك عند الناس</span><span class="v pos" id="debtToMe">—</span></div>
               <div class="debt-total"><span class="k">عليك للناس</span><span class="v neg" id="debtIOwe">—</span></div>
@@ -1055,9 +1077,13 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 <div class="field">
                   <label>الاتجاه</label>
                   <div class="seg" role="group" aria-label="اتجاه الدين">
-                    <button type="button" id="debtDirToMe" aria-pressed="true">ليك عند حد</button>
-                    <button type="button" id="debtDirIOwe" aria-pressed="false">عليك لحد</button>
+                    <button type="button" id="debtDirToMe" aria-pressed="true">سلفت حد (ليك عنده)</button>
+                    <button type="button" id="debtDirIOwe" aria-pressed="false">استلفت من حد (عليك ليه)</button>
                   </div>
+                </div>
+                <div class="field">
+                  <label for="debtDate" id="debtDateLabel">تاريخ السلفة</label>
+                  <input type="date" id="debtDate" required />
                 </div>
                 <div class="field">
                   <label for="debtDue">ميعاد السداد (اختياري)</label>
@@ -1069,7 +1095,7 @@ grant select, insert, update, delete on public.notes to anon;</pre>
                 </div>
               </div>
               <div class="form-actions">
-                <button class="btn primary" type="submit">إضافة الدين</button>
+                <button class="btn primary" type="submit" id="debtSubmit">إضافة السلفة</button>
               </div>
             </form>
             <div id="debtMissing" class="empty" style="display:none">جدول الديون مش متفعل لسه — شغّل ملف supabase-v3-features.sql في Supabase عشان الديون تشتغل</div>
@@ -4711,16 +4737,49 @@ grant select, insert, update, delete on public.notes to anon;</pre>
           : 'تذكير: ' + due.length + ' معاملة متكررة مستحقة قريب — افتح القائمة ☰ من فوق على اليمين');
       }
 
-      /* ================= Debts / loans (memo tracker — never touches the balance) ================= */
+      /* ================= Debts / loans (memo tracker — never touches the balance) =================
+         Naming: «السلف» = direction owed_to_me (BARO lent, ليك عند الناس);
+         «الدين» = direction i_owe (BARO borrowed, عليك للناس).
+         When OPEN entries exceed 4 people the list converts automatically
+         to two numbered tables (loans table + debts table); settled rows
+         stay inside their table, dimmed. At 4 or fewer open entries the
+         original card view is kept. The entry date (تاريخ السلفة/الدين)
+         is stored in created_at — no schema change. */
+      var DEBT_TABLE_THRESHOLD = 4;
+      function debtTableMode(openCount) { return openCount > DEBT_TABLE_THRESHOLD; }
+      function debtDateYMD(d) {
+        if (!d || !d.created_at) return '';
+        var dt = new Date(d.created_at);
+        if (isNaN(dt.getTime())) return String(d.created_at).slice(0, 10);
+        return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+      }
+      /* Table order: open first, then settled; oldest date first inside
+         each group, numbered 1..n in that order per table. */
+      function sortDebtsForTable(list) {
+        return list.slice().sort(function (a, b) {
+          if (!!a.settled !== !!b.settled) return a.settled ? 1 : -1;
+          var da = debtDateYMD(a), db = debtDateYMD(b);
+          if (da !== db) return da < db ? -1 : 1;
+          return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+        });
+      }
       function setDebtDir(dir) {
         state.debtDir = dir;
         $('debtDirToMe').setAttribute('aria-pressed', dir === 'owed_to_me' ? 'true' : 'false');
         $('debtDirIOwe').setAttribute('aria-pressed', dir === 'i_owe' ? 'true' : 'false');
+        var lbl = $('debtDateLabel');
+        if (lbl) lbl.textContent = dir === 'owed_to_me' ? 'تاريخ السلفة' : 'تاريخ الدين';
+        var sub = $('debtSubmit');
+        if (sub) sub.textContent = dir === 'owed_to_me' ? 'إضافة السلفة' : 'إضافة الدين';
+        var dateInp = $('debtDate');
+        if (dateInp && !dateInp.value) dateInp.value = todayStr();
       }
       function renderDebts() {
         var list = $('debtList');
         if (!list) return;
         $('debtMissing').style.display = state.tablesMissing.debts ? '' : 'none';
+        var dateInp = $('debtDate');
+        if (dateInp && !dateInp.value) dateInp.value = todayStr();
         var open = state.debts.filter(function (d) { return !d.settled; });
         var settled = state.debts.filter(function (d) { return d.settled; });
         var toMe = open.filter(function (d) { return d.direction === 'owed_to_me'; }).reduce(function (s, d) { return s + num(d.amount); }, 0);
@@ -4728,29 +4787,74 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         $('debtToMe').textContent = money(toMe);
         $('debtIOwe').textContent = money(iOwe);
         var today = todayStr();
-        function debtRow(d) {
+        function debtSub(d) {
           var overdue = !d.settled && d.due_date && String(d.due_date) < today;
+          var parts = [];
+          if (d.due_date) parts.push('مستحق ' + fmtDateShort(d.due_date));
+          if (overdue) parts.push('<span class="dt-overdue">متأخر</span>');
+          if (d.note) parts.push(esc(d.note));
+          return parts.join(' • ');
+        }
+        function debtRow(d) {
           var first = String(d.person || '?').trim().charAt(0) || '?';
+          var dateLbl = d.direction === 'owed_to_me' ? 'تاريخ السلفة ' : 'تاريخ الدين ';
+          var sub = debtSub(d);
           return '<div class="tx">' +
             '<div class="avatar" style="background:' + (d.direction === 'owed_to_me' ? 'var(--green)' : 'var(--red)') + '">' + esc(first) + '</div>' +
             '<div class="main"><div class="t1">' + esc(d.person) + ' — ' + esc(money(num(d.amount))) + '</div>' +
             '<div class="t2">' + (d.direction === 'owed_to_me' ? 'ليك عند ' : 'عليك لـ ') + esc(d.person) +
-            (d.due_date ? ' • مستحق ' + esc(fmtDateShort(d.due_date)) : '') +
-            (overdue ? ' • <span style="color:var(--red);font-weight:700">متأخر</span>' : '') +
-            (d.note ? ' • ' + esc(d.note) : '') + '</div></div>' +
+            ' • ' + dateLbl + esc(fmtDateShort(debtDateYMD(d))) +
+            (sub ? ' • ' + sub : '') + '</div></div>' +
             '<span class="row-actions">' +
-            (d.settled ? '' : '<button type="button" class="btn small primary" data-debt-settle="' + esc(d.id) + '">تم السداد</button>') +
+            (d.settled
+              ? '<button type="button" class="btn small ghost" data-debt-unsettle="' + esc(d.id) + '">رجوع</button>'
+              : '<button type="button" class="btn small primary" data-debt-settle="' + esc(d.id) + '">تم السداد</button>') +
             '<button type="button" class="icon-btn del" data-debt-del="' + esc(d.id) + '">حذف</button>' +
             '</span></div>';
         }
-        list.innerHTML = open.length ? open.map(debtRow).join('') : '<div class="empty">مفيش ديون مفتوحة — ضيف أول دين من فوق</div>';
+        function debtTable(title, dateHead, emptyText, rows, openTotal) {
+          var sorted = sortDebtsForTable(rows);
+          var openCount = rows.filter(function (d) { return !d.settled; }).length;
+          var body = sorted.length ? sorted.map(function (d, i) {
+            var sub = debtSub(d);
+            return '<tr' + (d.settled ? ' class="dt-settled"' : '') + '>' +
+              '<td class="dt-num">' + (i + 1) + '</td>' +
+              '<td>' + esc(d.person) + (sub ? '<span class="dt-sub">' + sub + '</span>' : '') + '</td>' +
+              '<td class="dt-amount">' + esc(money(num(d.amount))) + '</td>' +
+              '<td class="dt-date">' + esc(fmtDate(debtDateYMD(d))) + '</td>' +
+              '<td class="dt-actions">' + (d.settled
+                ? '<span class="dt-done">اتسدد ✓</span> <button type="button" class="btn small ghost" data-debt-unsettle="' + esc(d.id) + '">رجوع</button>'
+                : '<button type="button" class="btn small primary" data-debt-settle="' + esc(d.id) + '">تم السداد</button>') + '</td>' +
+              '<td class="dt-actions"><button type="button" class="icon-btn del" data-debt-del="' + esc(d.id) + '" aria-label="حذف">حذف</button></td>' +
+              '</tr>';
+          }).join('') : '<tr><td class="dt-empty" colspan="6">' + emptyText + '</td></tr>';
+          return '<div class="debt-table-block">' +
+            '<div class="debt-table-head"><h3>' + title + '</h3>' +
+            '<span class="dt-total">' + openCount + ' مفتوح — الإجمالي المفتوح ' + esc(money(openTotal)) + '</span></div>' +
+            '<div class="debt-table-wrap"><table class="debt-table"><thead><tr>' +
+            '<th>#</th><th>الاسم</th><th>المبلغ</th><th>' + dateHead + '</th><th>السداد</th><th>حذف</th>' +
+            '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+        }
         var wrap = $('debtSettledWrap');
-        if (settled.length) {
-          wrap.style.display = '';
-          $('debtSettledList').innerHTML = settled.map(debtRow).join('');
-        } else {
+        if (debtTableMode(open.length)) {
+          /* Two tables; settled rows live inside their table, so the
+             separate settled details stays hidden (no duplication). */
+          list.innerHTML =
+            debtTable('السلف — ليك عند الناس', 'تاريخ السلفة', 'مفيش سلف',
+              state.debts.filter(function (d) { return d.direction === 'owed_to_me'; }), toMe) +
+            debtTable('الدين — عليك للناس', 'تاريخ الدين', 'مفيش ديون',
+              state.debts.filter(function (d) { return d.direction === 'i_owe'; }), iOwe);
           wrap.style.display = 'none';
           $('debtSettledList').innerHTML = '';
+        } else {
+          list.innerHTML = open.length ? open.map(debtRow).join('') : '<div class="empty">مفيش ديون مفتوحة — ضيف أول دين من فوق</div>';
+          if (settled.length) {
+            wrap.style.display = '';
+            $('debtSettledList').innerHTML = settled.map(debtRow).join('');
+          } else {
+            wrap.style.display = 'none';
+            $('debtSettledList').innerHTML = '';
+          }
         }
         document.querySelectorAll('#debtList [data-debt-settle], #debtSettledList [data-debt-settle]').forEach(function (el) {
           el.addEventListener('click', function () {
@@ -4758,6 +4862,14 @@ grant select, insert, update, delete on public.notes to anon;</pre>
             if (!d) return;
             dbUpdate('debts', d.id, { settled: true }).then(function () { toast('اتسدد دين «' + d.person + '»'); return loadAll(); })
               .catch(function (err) { toast('السداد فشل: ' + err.message, true); });
+          });
+        });
+        document.querySelectorAll('#debtList [data-debt-unsettle], #debtSettledList [data-debt-unsettle]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var d = state.debts.filter(function (x) { return String(x.id) === el.getAttribute('data-debt-unsettle'); })[0];
+            if (!d) return;
+            dbUpdate('debts', d.id, { settled: false }).then(function () { toast('رجع دين «' + d.person + '» مفتوح تاني'); return loadAll(); })
+              .catch(function (err) { toast('الرجوع فشل: ' + err.message, true); });
           });
         });
         document.querySelectorAll('#debtList [data-debt-del], #debtSettledList [data-debt-del]').forEach(function (el) {
@@ -6210,13 +6322,17 @@ grant select, insert, update, delete on public.notes to anon;</pre>
         var amount = num($('debtAmount').value);
         if (!person) { toast('اكتب اسم الشخص الأول', true); return; }
         if (!(amount > 0)) { toast('اكتب مبلغ صحيح أكبر من صفر', true); return; }
+        var chosenDate = $('debtDate').value || todayStr();
         var body = {
           person: person, amount: amount, direction: state.debtDir,
-          note: $('debtNote').value.trim(), due_date: $('debtDue').value || null, settled: false
+          note: $('debtNote').value.trim(), due_date: $('debtDue').value || null, settled: false,
+          /* تاريخ السلفة/الدين lives in created_at (stampRow preserves a
+             provided value); midday local avoids timezone day-shift. */
+          created_at: new Date(chosenDate + 'T12:00:00').toISOString()
         };
         busy($('debtForm').querySelector('[type="submit"]'), true);
         dbInsert('debts', body).then(function () {
-          toast('اتضاف الدين');
+          toast(state.debtDir === 'owed_to_me' ? 'اتضافت السلفة' : 'اتضاف الدين');
           $('debtForm').reset();
           setDebtDir('owed_to_me');
           return loadAll();
