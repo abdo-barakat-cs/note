@@ -517,21 +517,28 @@
       .debt-table-head { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-bottom: .4rem; }
       .debt-table-head h3 { margin: 0; font-size: 1.05rem; }
       .debt-table-head .dt-total { color: var(--muted); font-size: .88rem; font-weight: 600; }
-      .debt-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 10px; }
-      .debt-table { width: 100%; min-width: 34rem; border-collapse: collapse; font-size: .92rem; }
-      .debt-table th, .debt-table td { padding: .5rem .55rem; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
-      .debt-table thead th { background: var(--surface-2); color: var(--muted); font-size: .82rem; white-space: nowrap; }
+      .debt-table-wrap { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; }
+      .debt-table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .82rem; }
+      .debt-table th, .debt-table td { padding: .45rem .3rem; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; overflow-wrap: anywhere; }
+      .debt-table th:nth-child(1), .debt-table td:nth-child(1) { width: 7%; }
+      .debt-table th:nth-child(2), .debt-table td:nth-child(2) { width: 24%; }
+      .debt-table th:nth-child(3), .debt-table td:nth-child(3) { width: 19%; }
+      .debt-table th:nth-child(4), .debt-table td:nth-child(4) { width: 19%; }
+      .debt-table th:nth-child(5), .debt-table td:nth-child(5) { width: 21%; }
+      .debt-table th:nth-child(6), .debt-table td:nth-child(6) { width: 10%; text-align: center; }
+      .debt-table thead th { background: var(--surface-2); color: var(--muted); font-size: .76rem; }
       .debt-table tbody tr:last-child td { border-bottom: 0; }
-      .debt-table .dt-num { width: 2.2rem; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
-      .debt-table .dt-amount { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
-      .debt-table .dt-date { white-space: nowrap; color: var(--muted); font-size: .86rem; }
+      .debt-table .dt-num { color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+      .debt-table .dt-amount { font-weight: 700; font-size: .8rem; font-variant-numeric: tabular-nums; }
+      .debt-table .dt-date { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
       .debt-table .dt-sub { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; margin-top: .15rem; }
       .debt-table .dt-overdue { color: var(--red); font-weight: 700; }
       .debt-table tr.dt-settled td { opacity: .55; }
       .debt-table tr.dt-settled .dt-amount { text-decoration: line-through; }
-      .debt-table .dt-actions { white-space: nowrap; }
-      .debt-table .dt-actions .btn, .debt-table .dt-actions .icon-btn { min-height: 2.75rem; }
-      .debt-table .dt-done { color: var(--green); font-weight: 700; white-space: nowrap; }
+      .debt-table .dt-actions { }
+      .debt-table .dt-actions .btn { min-height: 2.4rem; padding: .3rem .35rem; font-size: .78rem; line-height: 1.25; }
+      .debt-table .dt-actions .icon-btn { min-height: 2.4rem; min-width: 2rem; padding: .3rem .2rem; font-size: .9rem; }
+      .debt-table .dt-done { color: var(--green); font-weight: 700; font-size: .78rem; }
       .debt-table .dt-empty { text-align: center; color: var(--muted); padding: .9rem .5rem; }
       .receipt-row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
       .receipt-row img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
@@ -4821,11 +4828,11 @@ grant select, insert, update, delete on public.notes to anon;</pre>
               '<td class="dt-num">' + (i + 1) + '</td>' +
               '<td>' + esc(d.person) + (sub ? '<span class="dt-sub">' + sub + '</span>' : '') + '</td>' +
               '<td class="dt-amount">' + esc(money(num(d.amount))) + '</td>' +
-              '<td class="dt-date">' + esc(fmtDate(debtDateYMD(d))) + '</td>' +
+              '<td class="dt-date">' + esc(debtDateYMD(d).split('-').reverse().join('/')) + '</td>' +
               '<td class="dt-actions">' + (d.settled
                 ? '<span class="dt-done">اتسدد ✓</span> <button type="button" class="btn small ghost" data-debt-unsettle="' + esc(d.id) + '">رجوع</button>'
                 : '<button type="button" class="btn small primary" data-debt-settle="' + esc(d.id) + '">تم السداد</button>') + '</td>' +
-              '<td class="dt-actions"><button type="button" class="icon-btn del" data-debt-del="' + esc(d.id) + '" aria-label="حذف">حذف</button></td>' +
+              '<td class="dt-actions"><button type="button" class="icon-btn del" data-debt-del="' + esc(d.id) + '" aria-label="حذف" title="حذف">🗑</button></td>' +
               '</tr>';
           }).join('') : '<tr><td class="dt-empty" colspan="6">' + emptyText + '</td></tr>';
           return '<div class="debt-table-block">' +
